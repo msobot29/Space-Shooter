@@ -1811,6 +1811,8 @@ func continue_campaign() -> void:
 	speed_level = clampi(int(data["speed_level"]), 0, 4)
 	extra_bullet_level = clampi(int(data.get("extra_bullet_level", 0)), 0, EXTRA_BULLET_MAX_LEVEL)
 	ability_level = clampi(int(data["ability_level"]), 1, 3)
+	ability_time = 0.0
+	ability_cooldown = 0.0
 	arc_lightning_owned = bool(data.get("arc_lightning_owned", false))
 	plasma_cannon_active = bool(data.get("plasma_cannon_active", false))
 	brimstone_unlocked = bool(data.get("brimstone_unlocked", false))
@@ -2548,6 +2550,10 @@ func enter_level() -> void:
 	start_level()
 
 func start_level(resume_boss: bool = false, opening_intro: bool = false, preparing_survival_retry: bool = false) -> void:
+	# Retain the shield clock on normal level changes; only a fresh retry resets it.
+	if state == "gameover" or preparing_survival_retry:
+		ability_time = 0.0
+		ability_cooldown = 0.0
 	if is_instance_valid(debug_wipe): debug_wipe.cancel()
 	city_boss_defeated_level = 0
 	CACHED_COMBAT_ART.prepare() # Atlases are preloaded; activation creates no resources.
@@ -2647,8 +2653,6 @@ func start_level(resume_boss: bool = false, opening_intro: bool = false, prepari
 	boss_fire_clock = 1.0
 	spawn_clock = 0.0
 	invulnerable = 1.0
-	ability_time = 0.0
-	ability_cooldown = 0.0 # Ready again at the beginning of a mission.
 	level_time = 0.0
 	kills = 0
 	if in_serbia():
@@ -3542,6 +3546,24 @@ func draw_campaign_background() -> void:
 	if not in_bosnia() and level != BRIMSTONE.LEVEL:
 		draw_croatian_atmosphere()
 
+func update_shield_timers(delta: float) -> void:
+	# Level transitions, reward screens, shops and travel are still live campaign time.
+	# A deliberate pause or debug menu must freeze the clock, just like combat.
+	if game_paused or debug_level_menu or debug_weapon_menu or lives <= 0:
+		return
+	if state in ["main_menu", "cinematic_intro", "gameover", "victory", "final_ending"] or state.begins_with("menu_"):
+		return
+	var remaining := maxf(0.0, delta)
+	if ability_time > 0.0:
+		var active_step := minf(ability_time, remaining)
+		ability_time = maxf(0.0, ability_time - active_step)
+		remaining -= active_step
+		if ability_time <= 0.0:
+			ability_cooldown = ABILITY_COOLDOWN
+	if ability_cooldown > 0.0 and ability_time <= 0.0:
+		ability_cooldown = maxf(0.0, ability_cooldown - remaining)
+
+
 func _process(delta: float) -> void:
 	update_window_tracking(delta)
 	sync_playfield_width()
@@ -3555,6 +3577,7 @@ func _process(delta: float) -> void:
 		update_retro_music()
 		queue_redraw()
 		return
+	update_shield_timers(delta)
 	if FINALE.process(self,delta) or ORB_PROGRESS.process(self,delta) or SR_FLOW.process(self,delta) or MAC_FLOW.process(self,delta): return
 	if not ship_status_gameplay_active() or game_paused or debug_level_menu or debug_weapon_menu:
 		ship_status_open = false
@@ -3690,12 +3713,6 @@ func _process(delta: float) -> void:
 			return
 	update_brimstone_skill(delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
-	if ability_time > 0.0:
-		ability_time = maxf(0.0, ability_time - delta)
-		if ability_time <= 0.0:
-			ability_cooldown = ABILITY_COOLDOWN
-	elif ability_cooldown > 0.0:
-		ability_cooldown = maxf(0.0, ability_cooldown - delta)
 	if level == BRIMSTONE.LEVEL:
 		update_survival_director(delta)
 	elif waves_spawned < waves_for_level() and level_time >= float(waves_spawned) * WAVE_DELAY:

@@ -56,8 +56,6 @@ static func start(g) -> void:
 	g.kills = 0
 	g.fire_clock = 0
 	g.fire_held = false
-	g.ability_time = 0
-	g.ability_cooldown = 0
 	g.invulnerable = 1.0
 	g.finale = {"phase":"siege","elapsed":0.0,"siege_seconds":0.0,"head_seconds":0.0,"motion":0.0,"wave_active":false,"wave_clock":0.0,"wave_serial":0,"wave_sizes":[],
 		"tentacle_clocks":[0.0,0.0,0.0,0.0],"enemy_fire":1.8,"attack_clock":1.5,"warning":0.0,"salvo":[],"attack_index":0,
@@ -242,10 +240,6 @@ static func process(g, delta: float) -> bool:
 		# One current wave/pattern admission per update, no catch-up spawn loop.
 		var physics := minf(amount,.1)
 		g.invulnerable = maxf(0,g.invulnerable-amount)
-		if g.ability_time > 0:
-			g.ability_time = maxf(0,g.ability_time-amount)
-			if g.ability_time == 0: g.ability_cooldown = g.ABILITY_COOLDOWN
-		else: g.ability_cooldown = maxf(0,g.ability_cooldown-amount)
 		g.update_brimstone_skill(amount)
 		g.update_player(physics)
 		if f.phase == "siege": update_siege(g,amount)
