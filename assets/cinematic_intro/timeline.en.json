@@ -1,0 +1,438 @@
+{
+  "version": 1,
+  "locale": "en",
+  "title": "ADRIATIC UPRISING",
+  "tagline": "FIVE NATIONS. ONE CREW. ONE LAST HOPE.",
+  "voice_direction": "Serbian captain, adult male 45–60, deep mature slightly rough voice, natural English with subtle Serbian accent, restrained sorrow growing to resolve. Original performance; no actor imitation.",
+  "scenes": [
+    {
+      "id": "01-before",
+      "title": "BEFORE THE SILENCE",
+      "duration": 12,
+      "art": "res://assets/cinematic_intro/art/01-before.png",
+      "music": "res://assets/cinematic_intro/audio/01-before-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/01-before-ambience.wav",
+      "effect": "sea",
+      "pan": [
+        -0.012,
+        0.008
+      ],
+      "cues": [
+        {
+          "id": "n01",
+          "at": 0.8,
+          "end": 7,
+          "text": "For generations, we looked to the stars, wondering if we were alone.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n01.wav"
+        },
+        {
+          "id": "n02",
+          "at": 7.5,
+          "end": 11.5,
+          "text": "We never thought to look beneath the waves.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n02.wav"
+        }
+      ]
+    },
+    {
+      "id": "02-beneath",
+      "title": "BENEATH THE WAVES",
+      "duration": 14,
+      "art": "res://assets/cinematic_intro/art/02-beneath.png",
+      "music": "res://assets/cinematic_intro/audio/02-beneath-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/02-beneath-ambience.wav",
+      "effect": "depth",
+      "pan": [
+        0.014,
+        0.008
+      ],
+      "cues": [
+        {
+          "id": "n03",
+          "at": 0.6,
+          "end": 3.1,
+          "text": "It began in the Adriatic.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n03.wav"
+        },
+        {
+          "id": "n04",
+          "at": 3.6,
+          "end": 13.4,
+          "text": "Fishing boats disappeared. The sea grew restless. Something ancient was waking beneath the surface.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n04.wav"
+        }
+      ]
+    },
+    {
+      "id": "03-invasion",
+      "title": "THE INVASION",
+      "duration": 14,
+      "art": "res://assets/cinematic_intro/art/03-invasion.png",
+      "music": "res://assets/cinematic_intro/audio/03-invasion-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/03-invasion-ambience.wav",
+      "effect": "fire",
+      "pan": [
+        -0.014,
+        -0.008
+      ],
+      "cues": [
+        {
+          "id": "n05",
+          "at": 1,
+          "end": 3.7,
+          "text": "Then came the creatures.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n05.wav"
+        },
+        {
+          "id": "n06",
+          "at": 4.3,
+          "end": 13.4,
+          "text": "Our cities burned. Our armies fell. Everything we had built was being taken from us.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n06.wav"
+        }
+      ],
+      "lights": [
+        {
+          "at": [
+            0.63,
+            0.28
+          ],
+          "radius": 0.05,
+          "color": [
+            1,
+            0.35,
+            0.09
+          ],
+          "mode": "fire",
+          "alpha": 0.7
+        },
+        {
+          "at": [
+            0.81,
+            0.33
+          ],
+          "radius": 0.035,
+          "color": [
+            1,
+            0.27,
+            0.06
+          ],
+          "mode": "fire",
+          "alpha": 0.6
+        }
+      ]
+    },
+    {
+      "id": "04-fall",
+      "title": "A WORLD OCCUPIED",
+      "duration": 12,
+      "art": "res://assets/cinematic_intro/art/04-fall.png",
+      "music": "res://assets/cinematic_intro/audio/04-fall-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/04-fall-ambience.wav",
+      "effect": "signals",
+      "pan": [
+        0.01,
+        -0.005
+      ],
+      "cues": [
+        {
+          "id": "n07",
+          "at": 0.8,
+          "end": 6.4,
+          "text": "Within months, humanity was no longer fighting to win.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n07.wav"
+        },
+        {
+          "id": "n08",
+          "at": 7.3,
+          "end": 11.3,
+          "text": "We were fighting to survive.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n08.wav"
+        }
+      ]
+    },
+    {
+      "id": "05-united",
+      "title": "FIVE NATIONS UNITED",
+      "duration": 16,
+      "art": "res://assets/cinematic_intro/art/05-united.png",
+      "music": "res://assets/cinematic_intro/audio/05-united-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/05-united-ambience.wav",
+      "effect": "dust",
+      "pan": [
+        -0.009,
+        0.006
+      ],
+      "cues": [
+        {
+          "id": "n09",
+          "at": 0.8,
+          "end": 7,
+          "text": "But in the mountains of the Balkans, something extraordinary happened.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n09.wav"
+        },
+        {
+          "id": "n10",
+          "at": 7.8,
+          "end": 15.4,
+          "text": "Five nations, divided by history, stood together against a common enemy.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n10.wav"
+        }
+      ],
+      "lights": [
+        {
+          "at": [
+            0.255,
+            0.71
+          ],
+          "radius": 0.055,
+          "color": [
+            1,
+            0.68,
+            0.3
+          ],
+          "mode": "steady",
+          "alpha": 0.16
+        }
+      ]
+    },
+    {
+      "id": "06-base",
+      "title": "DEEP BENEATH VELEBIT",
+      "duration": 18,
+      "art": "res://assets/cinematic_intro/art/06-base.png",
+      "music": "res://assets/cinematic_intro/audio/06-base-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/06-base-ambience.wav",
+      "effect": "weld",
+      "pan": [
+        0.012,
+        0.006
+      ],
+      "cues": [
+        {
+          "id": "n11",
+          "at": 0.5,
+          "end": 5.6,
+          "text": "We gathered our surviving soldiers, scientists and engineers.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n11.wav"
+        },
+        {
+          "id": "n12",
+          "at": 6,
+          "end": 10.7,
+          "text": "Deep beneath the mountains of Velebit, we built a ship.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n12.wav"
+        },
+        {
+          "id": "n13",
+          "at": 11.2,
+          "end": 12.7,
+          "text": "Not for conquest.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n13.wav"
+        },
+        {
+          "id": "n14",
+          "at": 13.3,
+          "end": 14.8,
+          "text": "Not for revenge.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n14.wav"
+        },
+        {
+          "id": "n15",
+          "at": 15.5,
+          "end": 17.5,
+          "text": "But for freedom.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n15.wav"
+        }
+      ],
+      "lights": [
+        {
+          "at": [
+            0.81,
+            0.58
+          ],
+          "radius": 0.03,
+          "color": [
+            0.6,
+            0.82,
+            1
+          ],
+          "mode": "weld",
+          "alpha": 0.9
+        }
+      ]
+    },
+    {
+      "id": "07-hope",
+      "title": "ONE CREW",
+      "duration": 17,
+      "art": "res://assets/cinematic_intro/art/07-hope.png",
+      "music": "res://assets/cinematic_intro/audio/07-hope-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/07-hope-ambience.wav",
+      "effect": "engine",
+      "pan": [
+        -0.012,
+        0.004
+      ],
+      "cues": [
+        {
+          "id": "n16",
+          "at": 0.5,
+          "end": 6.5,
+          "text": "Aboard that ship stood officers from five nations, united under one command.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n16.wav"
+        },
+        {
+          "id": "n17",
+          "at": 7,
+          "end": 9.5,
+          "text": "We knew what we were risking.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n17.wav"
+        },
+        {
+          "id": "n18",
+          "at": 10,
+          "end": 12.9,
+          "text": "We knew we might never return.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n18.wav"
+        },
+        {
+          "id": "n19",
+          "at": 13.6,
+          "end": 16.4,
+          "text": "But someone had to fight back.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n19.wav"
+        }
+      ],
+      "lights": [
+        {
+          "at": [
+            0.415,
+            0.719
+          ],
+          "radius": 0.065,
+          "color": [
+            0.1,
+            0.5,
+            1
+          ],
+          "mode": "engine",
+          "alpha": 0.42
+        },
+        {
+          "at": [
+            0.803,
+            0.719
+          ],
+          "radius": 0.065,
+          "color": [
+            0.1,
+            0.5,
+            1
+          ],
+          "mode": "engine",
+          "alpha": 0.42
+        }
+      ]
+    },
+    {
+      "id": "08-launch",
+      "title": "THE LIBERATION BEGINS",
+      "duration": 17,
+      "art": "res://assets/cinematic_intro/art/08-launch.png",
+      "music": "res://assets/cinematic_intro/audio/08-launch-music.wav",
+      "ambience": "res://assets/cinematic_intro/audio/08-launch-ambience.wav",
+      "effect": "launch",
+      "pan": [
+        0.013,
+        -0.01
+      ],
+      "cues": [
+        {
+          "id": "n20",
+          "at": 0.5,
+          "end": 6.4,
+          "text": "And we decided that the liberation of humanity would begin here.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n20.wav"
+        },
+        {
+          "id": "n21",
+          "at": 6.9,
+          "end": 8.9,
+          "text": "In the Adriatic.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n21.wav"
+        },
+        {
+          "id": "n22",
+          "at": 9.5,
+          "end": 11.5,
+          "text": "This is our home.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n22.wav"
+        },
+        {
+          "id": "n23",
+          "at": 12,
+          "end": 14.4,
+          "text": "And we are taking it back.",
+          "voice": "res://assets/cinematic_intro/audio/narration/n23.wav"
+        }
+      ],
+      "lights": [
+        {
+          "at": [
+            0.361,
+            0.747
+          ],
+          "radius": 0.052,
+          "color": [
+            0.1,
+            0.5,
+            1
+          ],
+          "mode": "engine",
+          "alpha": 0.35
+        },
+        {
+          "at": [
+            0.58,
+            0.772
+          ],
+          "radius": 0.052,
+          "color": [
+            0.1,
+            0.5,
+            1
+          ],
+          "mode": "engine",
+          "alpha": 0.35
+        }
+      ],
+      "crew_stations": [
+        [
+          0.477,
+          0.277
+        ],
+        [
+          0.505,
+          0.277
+        ],
+        [
+          0.531,
+          0.277
+        ],
+        [
+          0.477,
+          0.306
+        ],
+        [
+          0.507,
+          0.306
+        ],
+        [
+          0.539,
+          0.306
+        ]
+      ]
+    }
+  ]
+}

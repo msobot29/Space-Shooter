@@ -111,7 +111,7 @@ func test_capacity_and_controls() -> void:
 		game.take_damage()
 		expect(game.extra_bullet_level == 0 and game.player_bullets.size() == 6 and not game.fire_weapon(), "Reduced capacity blocks new fire without deleting flying shots")
 		game.player_bullets.clear()
-		var volley_size: int = [1,1,2,1,1][weapon]
+		var volley_size: int = [1,1,2,3,1][weapon]
 		for i in range(5 - volley_size):
 			game.player_bullets.append({"pos": Vector2(200,400), "velocity": Vector2(0,-100)})
 		expect(game.fire_weapon() and game.player_bullets.size() == 5, "Whole volley uses updated capacity after existing weapon downgrade")
@@ -131,7 +131,7 @@ func test_capacity_and_controls() -> void:
 		Input.parse_input_event(click)
 		Input.flush_buffered_events()
 		game.update_player(0.0)
-		expect(is_equal_approx(game.fire_clock, 0.19 / (0.6 if weapon == 4 else 1.0)), "Next shot uses ROF 3 and original Plasma factor")
+		expect(is_equal_approx(game.fire_clock, 0.19), "Next shot uses ROF 3 for the downgraded primary")
 		var release := click.duplicate()
 		release.pressed = false
 		Input.parse_input_event(release)

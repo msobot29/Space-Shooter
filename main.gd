@@ -1,10 +1,17 @@
 extends Node2D
-## Adriatic Uprising - Croatia and Bosnia campaign, 50-level foundation.
+## Adriatic Uprising - playable campaign through 99; creator-reserved mission 100.
 ## All sprites are procedural. Godot 4.x / GDScript 2.0.
 
-const W := 720.0
-const H := 960.0
-const PLAYER_Y := 840.0
+const BASE_W := 720.0
+const BASE_H := 960.0
+const DESIGN_TO_GAME_SCALE := 16.0/15.0
+const PLAYER_START_HEIGHT_RATIO := 0.80
+const PLAYER_HALF_HEIGHT_FOR_CLEARANCE := 30.0
+const PLAYER_SAFE_ENEMY_VERTICAL_GAP := 72.0
+const PLAYER_SAFE_ZONE_HALF_WIDTH := 150.0
+var W := BASE_W # Responsive gameplay bounds in the original authored units.
+var H := BASE_H
+var PLAYER_Y := BASE_H*PLAYER_START_HEIGHT_RATIO
 const BASE_SPEED := 295.0
 const SPEED_STEP := 48.0
 const SPIN_WARNING := 1.5
@@ -17,13 +24,52 @@ const SPIN_PROJECTILES := 48
 const SPIN_GAP_PRIMARY := 0.125 # Slightly narrower than the previous 0.145
 const SPIN_GAP_SECONDARY := 0.105 # Slightly narrower than the previous 0.12
 const BULLET_SPEED := 820.0
-const MAX_LEVEL := 50
+const BRIMSTONE = preload("res://brimstone.gd")
+const PODGORICA_ART = preload("res://podgorica_art.gd")
+const MACEDONIA = preload("res://macedonia.gd")
+const ENEMY_VISUALS = preload("res://enemy_visual_config.gd")
+const BOSS_VISUALS = preload("res://boss_visual_config.gd")
+const PLAYER_SHIP = preload("res://player_ship_art.gd")
+const MINIBOSS_ATTACKS = preload("res://miniboss_attacks.gd")
+const MINIBOSS_ART = preload("res://miniboss_art.gd")
+const BOSS_PROJECTILE_VISUALS = preload("res://boss_projectile_visuals.gd")
+const MAC_FLOW = preload("res://macedonia_flow.gd")
+const MAC_COMBAT = preload("res://macedonia_combat.gd")
+const GEOGRAPHY = preload("res://campaign_geography.gd")
+const HORDE_ATLAS = preload("res://horde_enemy_atlas.res")
+const CACHED_COMBAT_ART = preload("res://cached_combat_art.gd")
+const LEVEL_INTRO = preload("res://level_intro.gd")
+var level_intro_view: Control
+var level_intro_requested := false
+const COMBAT_PROGRESS = preload("res://combat_progression.gd")
+const DEBUG_SELECT = preload("res://debug_level_select.gd")
+const CAMPAIGN_DENSITY = preload("res://campaign_density.gd")
+const ORB_PROGRESS = preload("res://white_orb_progress.gd")
+const FINALE = preload("res://final_encounter.gd")
+const FINAL_ART = preload("res://final_encounter_art.gd")
+const SERBIA = preload("res://serbia.gd")
+const SR_FLOW = preload("res://serbia_flow.gd")
+const SR_COMBAT = preload("res://serbia_combat.gd")
+const SR_ART = preload("res://serbia_art.gd")
+const SR_SCENERY = preload("res://serbia_scenery.gd")
+const CITY_DAMAGE = preload("res://destroyed_city.gd")
+const FINAL_LOOK = preload("res://final_visuals.gd")
+const MARINE_ART = preload("res://croatia_marine_art.gd")
+const BOSNIA_ART = preload("res://bosnia_art.gd")
+const CROATIA_ENVIRONMENT = preload("res://croatia_environment.gd")
+const MAX_LEVEL := 100
 const CROATIA_FINAL_LEVEL := 25
 const BOSNIA_START_LEVEL := 26
 const BOSNIA_FINAL_LEVEL := 50
 # First five IDs remain identical for backwards-compatible Croatia saves.
 const CITY_NAMES := ["ZADAR", "RIJEKA", "SPLIT", "OSIJEK", "ZAGREB", "MOSTAR", "NEUM", "SARAJEVO", "BANJA LUKA", "TUZLA"]
-const CITY_POINTS := [Vector2(260, 455), Vector2(238, 357), Vector2(298, 573), Vector2(514, 352), Vector2(376, 309),
+const CITY_PROGRESS = preload("res://city_campaign_progress.gd")
+var city_blocks_completed := 0
+var city_boss_defeated_level := 0
+var campaign_progress_notice := ""
+const CITY_POINTS = GEOGRAPHY.CITY_POINTS
+# Only for the explicitly schematic HQ flights while its real position is unknown.
+const LEGACY_CITY_POINTS := [Vector2(260, 455), Vector2(238, 357), Vector2(298, 573), Vector2(514, 352), Vector2(376, 309),
 	Vector2(406, 631), Vector2(281, 697), Vector2(438, 432), Vector2(318, 326), Vector2(529, 351)]
 const BOSNIA_ENEMY_STATS := {
 	3: {"hp": 8, "score": 180, "scrap": 12, "speed": 230.0},
@@ -60,6 +106,7 @@ const HQ_READING_WPM := 165.0
 const HQ_SENTENCE_PAUSE := 0.5
 const PLASMA_CANNON_PRICE := 2500
 const PRE_BOSS_SHOP_DELAY_SECONDS := 4.0
+# Legacy artwork marker, NOT a projected geographic location.
 const CAMPAIGN_BASE := Vector2(492.0, 616.0)
 const DOUBLE_DROP_CHANCE := 0.12
 const DOUBLE_DROP_PITY_KILLS := 18
@@ -71,9 +118,21 @@ const CONTROL_SAVE_FOLDER := "AdriaticUprising"
 const BIND_ACTIONS := ["MOVE LEFT", "MOVE RIGHT", "FIRE", "SHIELD", "PAUSE", "SHIP STATUS"]
 const BIND_DEFAULT := [KEY_A, KEY_D, KEY_SPACE, KEY_R, KEY_P, KEY_TAB]
 const BIND_RESTRICTED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F2, KEY_F3, KEY_F4, KEY_O, KEY_M, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_COMMA, KEY_PERIOD]
-const MENU_ITEMS := ["CONTINUE", "NEW GAME", "HIGH SCORES", "OPTIONS", "EXIT"]
+const MENU_ITEMS := ["CONTINUE", "NEW GAME", "HIGH SCORES", "OPTIONS", "EXIT", "REPLAY INTRO"]
+const STORY_INTRO = preload("res://cinematic_intro.tscn")
+var story_intro_view: Control
+var story_intro_layer: CanvasLayer
+var story_intro_replay := false
+var story_intro_f_guard := false
+var story_intro_f_down := false
 const CAMPAIGN_SAVE_FILE := "user://campaign_save.cfg"
 const CAMPAIGN_SAVE_VERSION := 1
+const VIDEO_SETTINGS_FILE := "user://video_settings.cfg"
+const VIDEO_WINDOW_PRESETS: Array[Vector2i] = [Vector2i(540,720),Vector2i(600,800),Vector2i(720,960),Vector2i(810,1080),Vector2i(900,1200)]
+const VIDEO_MODE_WINDOWED := 0
+const VIDEO_MODE_BORDERLESS := 1
+const VIDEO_MODE_EXCLUSIVE := 2
+const DEFAULT_WINDOW_HEIGHT_RATIO := 0.88
 
 var font: Font
 
@@ -101,6 +160,12 @@ var stars: Array[Vector2] = []
 
 # ZADAR / RIJEKA - ANIMATED BACKGROUNDS
 var bg_scroll_far := 0.0
+var scenery_time := 0.0 # Visual time is independent of mission time and title waits.
+var scenery_profile := Vector2i(-1,0)
+var scenery_previous := Vector2i(-1,0)
+var scenery_blend := 1.0
+var nm_shop_mode := ""
+var nm_shop_prepared_level := 0
 var bg_scroll_mid := 0.0
 var bg_scroll_near := 0.0
 
@@ -165,8 +230,68 @@ var level := 1
 var damage_level := 0 # 0 = single, 3 = double, 6 = triple; purchased instantly
 var arc_lightning_owned := false
 var plasma_cannon_active := false
+var brimstone_unlocked := false
+var brimstone_active := false # Active skill only; never an equipped weapon.
+var brimstone_level := 0
+var finale: Dictionary = {}
+var final_campaign_completed := false
+var final_high_score_submitted := false
+var macedonia_white_orb_secured := false
+var macedonia_white_orb_delivered := false
+var orb_delivery_elapsed := 0.0
+var sr_route: Array[int] = []
+var sr_completed := 0
+var sr_selected := 0
+var sr_elapsed := 0.0
+var sr_city_shop := false
+var sr_notice := ""
+var sr_scenery_profile := Vector2i(-1,0)
+var sr_scenery_previous := Vector2i(-1,0)
+var sr_scenery_blend := 1.0
+var nm_route: Array[int] = []
+var nm_completed := 0
+var nm_story_done := false
+var nm_weapons_unlocked := false
+var nm_weapon := 0
+var nm_elapsed := 0.0
+var nm_selected := 0
+var nm_notice := ""
+var survival_retry_grant_used := false
+var brimstone_time := 0.0
+var brimstone_charge := 0
+var brimstone_trial_stage := 0 # 0 survival, 1 waiting for T, 2 trial, 3 fire wave, 4..6 bubbles.
+var brimstone_sequence_time := 0.0
+var brimstone_completion_time := 0.0
+var brimstone_wave_origin := Vector2.ZERO
+var brimstone_trial_remaining := 0
+var brimstone_trial_pending := false
+var brimstone_blast_queue: Array[Dictionary] = []
+const BRIMSTONE_MULTIPLIER := 1.75
+const BRIMSTONE_RADIUS := 75.0
+const BRIMSTONE_BLASTS_PER_FRAME := 8
+var brimstone_impacts: Array[Dictionary] = []
+var survival_wave_clock := 0.0
+var survival_pending_wave: Array[Dictionary] = []
+var survival_pending_spec: Dictionary = {}
+var survival_warning := false
+var survival_next_tank := 1
+var survival_last_wave: Dictionary = {}
+var survival_postponements := 0
+var survival_spawn_queue: Array[Dictionary] = []
+var survival_burst_clock := 0.0
+var survival_pressure_clock := 0.0
+var survival_spawn_serial := 0
+var survival_spawn_totals := [0,0,0,0,0,0]
+var survival_complete := false
+var montenegro_travel_elapsed := 0.0
+var montenegro_just_arrived := false
+var podgorica_intro_stage := -1 # -1 title, 0..4 chat bubbles, 5 objective.
+var podgorica_intro_time := 0.0
 var plasma_shot_sequence := 0
 var arc_lightning_cooldown := 0.0
+var arc_pulse_serial := 0
+const ARC_PULSE_SECONDS := 0.14
+const ARC_FORWARD_RANGE := 640.0
 var arc_lightning_effects: Array[Dictionary] = []
 var rate_level := 0
 var speed_level := 0
@@ -183,6 +308,17 @@ var pending_campaign_save: Dictionary = {}
 var save_available := false
 var campaign_loading := false
 var options_menu_selection := 0
+var video_size_index := 0
+var video_mode_selection := VIDEO_MODE_WINDOWED
+var video_pending_mode := VIDEO_MODE_WINDOWED
+var video_pending_size := Vector2i(720,960)
+var video_pending_position := Vector2i.ZERO
+var video_preferred_fullscreen := VIDEO_MODE_EXCLUSIVE
+var video_geometry_dirty := 0.0
+var video_last_observed_size := Vector2i.ZERO
+var video_last_observed_position := Vector2i.ZERO
+var video_last_observed_screen := -1
+var video_last_observed_mode := -1
 var binding_selection := 0
 var binding_capture := false
 var binding_notice := ""
@@ -208,11 +344,14 @@ var pause_screen := "menu" # menu, options, bindings, confirm
 var pause_menu_selection := 0
 var pause_confirm_yes := false
 var god_mode := false # Local QA toggle (O key), blocks actual life and weapon loss
+const DEBUG_WIPE = preload("res://debug_screen_wipe.gd")
+var debug_wipe: Node2D
 var debug_level_menu := false
 var debug_weapon_menu := false
 var debug_weapon_selection := 0
 var show_performance_stats := false # F3 toggles an FPS/process-time diagnostic overlay
 var debug_selected_level := 1
+var debug_selector: RefCounted
 var debug_run := false # Debug skips never qualify for persistent High Scores.
 var high_scores: Array[Dictionary] = []
 var score_name_field: LineEdit
@@ -241,7 +380,7 @@ var boss: Dictionary = {}
 var boss_active := false
 var boss_fire_clock := 0.0
 var boss_phase := 1
-var boss_shields := 2 # Visible shield layers: 2 for lieutenants, 4 for Zone Guardian
+var boss_shields := 2 # Two visual rings partition the existing shield HP pool.
 var boss_shield_hp := 0.0
 var boss_shield_max_hp := 0.0
 const BOSS_SHIELD_HP_RATIO := 0.70
@@ -301,76 +440,9 @@ func update_bosnia_background(delta: float) -> void:
 
 
 func draw_zadar_background() -> void:
-	# Deep Adriatic sea
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.025, 0.14, 0.24))
+	CROATIA_ENVIRONMENT.background(self,"ZADAR")
 
-	# Distant moving water
-	for i in range(10):
-		var y := fposmod(float(i) * 120.0 + bg_scroll_far + 120.0, 10.0 * 120.0) - 120.0
-		draw_rect(Rect2(0.0, y, W, 52.0), Color(0.08, 0.26, 0.38, 0.34))
 
-	# Islands moving at medium speed
-	# Six islands ensure the left/right pattern repeats identically after a loop.
-	# Wrap only while an island is entirely off-screen: no visible teleport.
-	for i in range(6):
-		var y := fposmod(float(i) * 245.0 + bg_scroll_mid + 245.0, 6.0 * 245.0) - 245.0
-		# Do not allocate island polygons if the entire island is off-screen.
-		if y > H + 10.0 or y + 110.0 < -10.0:
-			continue
-		var x := 105.0 if i % 2 == 0 else 440.0
-
-		var shadow := PackedVector2Array([
-			Vector2(x - 78.0, y + 40.0),
-			Vector2(x - 25.0, y),
-			Vector2(x + 60.0, y + 12.0),
-			Vector2(x + 99.0, y + 65.0),
-			Vector2(x + 35.0, y + 105.0),
-			Vector2(x - 68.0, y + 89.0)
-		])
-
-		draw_colored_polygon(shadow, Color(0.08, 0.24, 0.22))
-
-		var island := PackedVector2Array([
-			Vector2(x - 65.0, y + 36.0),
-			Vector2(x - 21.0, y + 10.0),
-			Vector2(x + 51.0, y + 22.0),
-			Vector2(x + 82.0, y + 60.0),
-			Vector2(x + 27.0, y + 91.0),
-			Vector2(x - 52.0, y + 75.0)
-		])
-
-		draw_colored_polygon(island, Color(0.29, 0.40, 0.25))
-
-		draw_line(
-			Vector2(x - 55.0, y + 78.0),
-			Vector2(x + 25.0, y + 95.0),
-			Color(0.78, 0.84, 0.62, 0.45),
-			3.0,
-			true
-		)
-
-	# Fast-moving foam and surface waves
-	for i in range(16):
-		var y := fposmod(float(i) * 85.0 + bg_scroll_near + 85.0, 16.0 * 85.0) - 85.0
-		if y > H + 10.0 or y + 20.0 < -10.0:
-			continue
-		var x := 40.0 + float((i * 127) % 540)
-
-		draw_line(
-			Vector2(x, y),
-			Vector2(x + 82.0, y + 7.0),
-			Color(0.68, 0.94, 1.0, 0.38),
-			2.0,
-			true
-		)
-
-		draw_line(
-			Vector2(x + 18.0, y + 14.0),
-			Vector2(x + 55.0, y + 17.0),
-			Color(0.75, 0.97, 1.0, 0.23),
-			1.5,
-			true
-		)
 func update_rijeka_background(delta: float) -> void:
 	# Three independent seamless layers; never reset while a tile is on-screen.
 	rijeka_water_scroll = fposmod(rijeka_water_scroll + 24.0 * delta, 12.0 * 100.0)
@@ -379,77 +451,7 @@ func update_rijeka_background(delta: float) -> void:
 
 
 func draw_rijeka_background() -> void:
-	# Stylized Rijeka port: dark Kvarner sea, container docks, cranes and cargo ships.
-	# All decoration is visual only; no collision or gameplay changes.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.027, 0.12, 0.19))
-	# Slow current and reflected harbor lights.
-	for i in range(12):
-		var y := fposmod(float(i) * 100.0 + rijeka_water_scroll + 100.0, 1200.0) - 100.0
-		if y > H or y + 45.0 < 0.0:
-			continue
-		draw_rect(Rect2(0.0, y, W, 28.0), Color(0.10, 0.27, 0.35, 0.27))
-		draw_line(Vector2(230.0, y + 17.0), Vector2(415.0, y + 20.0), Color(0.28, 0.52, 0.59, 0.24), 2.0)
-
-	# Repeating 270-pixel dock tiles; one complete cycle is 1620px.
-	for i in range(RIJEKA_DOCK_COUNT):
-		var y := fposmod(float(i) * RIJEKA_DOCK_SPACING + rijeka_dock_scroll + RIJEKA_DOCK_SPACING, RIJEKA_DOCK_PERIOD) - RIJEKA_DOCK_SPACING
-		if y > H + 25.0 or y + 205.0 < -25.0:
-			continue
-		var left_dock := i % 2 == 0
-		var dock_x := 0.0 if left_dock else W - 154.0
-		var rim_x := 154.0 if left_dock else W - 154.0
-		# Concrete pier and edge shading.
-		draw_rect(Rect2(dock_x + 4.0, y + 20.0, 150.0, 181.0), Color(0.013, 0.045, 0.06, 0.38))
-		draw_rect(Rect2(dock_x, y + 14.0, 150.0, 174.0), Color(0.21, 0.27, 0.30))
-		draw_rect(Rect2(rim_x - 7.0 if left_dock else rim_x, y + 14.0, 7.0, 174.0), Color(0.70, 0.65, 0.42))
-		for stripe in range(4):
-			var sy := y + 33.0 + float(stripe) * 39.0
-			draw_line(Vector2(dock_x + 14.0, sy), Vector2(dock_x + 136.0, sy), Color(0.11, 0.17, 0.21, 0.55), 2.0)
-		# Two containers with top lighting and different industrial colours.
-		var containers := [Color(0.63, 0.29, 0.19), Color(0.23, 0.48, 0.57)]
-		for j in range(2):
-			var bx := dock_x + (18.0 if j == 0 else 72.0)
-			var by := y + 44.0 + (46.0 if j == 1 else 0.0)
-			var paint: Color = containers[(i + j) % 2]
-			draw_rect(Rect2(bx + 4.0, by + 5.0, 47.0, 72.0), Color(0.02, 0.05, 0.07, 0.35))
-			draw_rect(Rect2(bx, by, 47.0, 72.0), paint)
-			draw_rect(Rect2(bx, by, 47.0, 6.0), paint.lightened(0.25))
-			for line_index in range(4):
-				var lx := bx + 8.0 + float(line_index) * 9.0
-				draw_line(Vector2(lx, by + 11.0), Vector2(lx, by + 66.0), paint.darkened(0.35), 2.0)
-		# Quayside loading crane reaching over the water.
-		var crane_base_x := 131.0 if left_dock else W - 131.0
-		var crane_top := Vector2(crane_base_x, y + 12.0)
-		var over_water_x := crane_base_x + (115.0 if left_dock else -115.0)
-		draw_line(Vector2(crane_base_x, y + 166.0), crane_top, Color(0.15, 0.19, 0.23), 11.0)
-		draw_line(Vector2(crane_base_x, y + 166.0), crane_top, Color(0.82, 0.69, 0.31), 6.0)
-		draw_line(crane_top, Vector2(over_water_x, y + 25.0), Color(0.87, 0.74, 0.34), 7.0)
-		draw_line(Vector2(over_water_x, y + 25.0), Vector2(over_water_x, y + 100.0), Color(0.16, 0.24, 0.29), 2.0)
-		draw_rect(Rect2(over_water_x - 14.0, y + 100.0, 28.0, 10.0), Color(0.78, 0.61, 0.28))
-		# Long cargo vessel, separate from dock geometry but on same looping tile.
-		if i % 3 != 1:
-			var ship_x := 344.0 if left_dock else 355.0
-			var ship_y := y + 58.0
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(ship_x - 38.0, ship_y - 15.0), Vector2(ship_x + 38.0, ship_y - 15.0),
-				Vector2(ship_x + 43.0, ship_y + 95.0), Vector2(ship_x, ship_y + 116.0),
-				Vector2(ship_x - 43.0, ship_y + 95.0)
-			]), Color(0.055, 0.11, 0.15))
-			draw_rect(Rect2(ship_x - 29.0, ship_y + 1.0, 58.0, 83.0), Color(0.31, 0.39, 0.40))
-			for box_i in range(3):
-				draw_rect(Rect2(ship_x - 23.0, ship_y + 7.0 + box_i * 23.0, 46.0, 18.0), Color(0.21, 0.44, 0.52) if box_i % 2 == 0 else Color(0.64, 0.33, 0.21))
-			draw_rect(Rect2(ship_x - 16.0, ship_y + 89.0, 32.0, 16.0), Color(0.83, 0.86, 0.80))
-			# Wake, visible along the sides of moving vessel.
-			draw_line(Vector2(ship_x - 49.0, ship_y + 104.0), Vector2(ship_x - 53.0, ship_y + 133.0), Color(0.65, 0.89, 0.94, 0.43), 2.0)
-			draw_line(Vector2(ship_x + 49.0, ship_y + 104.0), Vector2(ship_x + 53.0, ship_y + 133.0), Color(0.65, 0.89, 0.94, 0.43), 2.0)
-
-	# Near-surface highlights; these scroll fastest but remain subtle.
-	for i in range(20):
-		var y := fposmod(float(i) * 70.0 + rijeka_detail_scroll + 70.0, 1400.0) - 70.0
-		if y > H + 8.0 or y + 12.0 < -8.0:
-			continue
-		var x := 170.0 + float((i * 109) % 370)
-		draw_line(Vector2(x, y), Vector2(x + 54.0, y + 3.0), Color(0.52, 0.77, 0.83, 0.28), 2.0, true)
+	CROATIA_ENVIRONMENT.background(self,"RIJEKA")
 
 
 func update_split_background(delta: float) -> void:
@@ -460,73 +462,7 @@ func update_split_background(delta: float) -> void:
 
 
 func draw_split_background() -> void:
-	# Split: sunlit Adriatic, limestone quay, terracotta roofs and the Riva.
-	# Entirely decorative, with no physics or enemy logic changes.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.035, 0.22, 0.30))
-	# Deep-water bands and subtle distant reflections.
-	for i in range(12):
-		var y := fposmod(float(i) * 100.0 + split_water_scroll + 100.0, 1200.0) - 100.0
-		if y > H or y + 48.0 < 0.0:
-			continue
-		draw_rect(Rect2(0.0, y, W, 34.0), Color(0.12, 0.43, 0.49, 0.15))
-		draw_line(Vector2(232.0, y + 16.0), Vector2(500.0, y + 18.0), Color(0.49, 0.84, 0.80, 0.15), 2.0)
-
-	# Alternating waterfront blocks; all props move in the same seamless tile.
-	for i in range(SPLIT_COAST_TILES):
-		var y := fposmod(float(i) * SPLIT_COAST_SPACING + split_coast_scroll + SPLIT_COAST_SPACING, SPLIT_COAST_PERIOD) - SPLIT_COAST_SPACING
-		if y > H + 25.0 or y + 255.0 < -25.0:
-			continue
-		var left_side := i % 2 == 0
-		var edge := 150.0 if left_side else W - 150.0
-		var building_x := 0.0 if left_side else W - 142.0
-		# Stone coast foundation, shadow on the water and bright quay border.
-		draw_rect(Rect2(building_x + (7.0 if left_side else -7.0), y + 14.0, 142.0, 228.0), Color(0.0, 0.06, 0.08, 0.28))
-		draw_rect(Rect2(building_x, y + 7.0, 142.0, 223.0), Color(0.52, 0.49, 0.39))
-		draw_rect(Rect2(edge - 10.0 if left_side else edge, y + 7.0, 10.0, 223.0), Color(0.82, 0.78, 0.60))
-		# Limestone paving joints along the coastal promenade.
-		for stone in range(5):
-			var sy := y + 24.0 + float(stone) * 44.0
-			draw_line(Vector2(building_x + 7.0, sy), Vector2(building_x + 132.0, sy), Color(0.39, 0.38, 0.32, 0.45), 1.5)
-		# Terracotta roofs and warm plaster facades viewed from above.
-		for house in range(2):
-			var hx := building_x + (17.0 if house == 0 else 70.0)
-			var hy := y + 22.0 + float(house) * 91.0
-			draw_rect(Rect2(hx + 5.0, hy + 7.0, 52.0, 78.0), Color(0.12, 0.13, 0.13, 0.35))
-			draw_rect(Rect2(hx, hy, 52.0, 78.0), Color(0.75, 0.66, 0.50))
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(hx - 4.0, hy + 11.0), Vector2(hx + 26.0, hy - 5.0),
-				Vector2(hx + 56.0, hy + 11.0), Vector2(hx + 56.0, hy + 67.0),
-				Vector2(hx + 26.0, hy + 84.0), Vector2(hx - 4.0, hy + 67.0)
-			]), Color(0.69, 0.31, 0.22) if (i + house) % 2 == 0 else Color(0.77, 0.42, 0.28))
-			draw_line(Vector2(hx + 26.0, hy - 3.0), Vector2(hx + 26.0, hy + 83.0), Color(0.96, 0.65, 0.42, 0.52), 2.0)
-		# Narrow pier extending from the Riva into open water.
-		var pier_x := edge if left_side else edge - 96.0
-		draw_rect(Rect2(pier_x, y + 187.0, 96.0, 22.0), Color(0.73, 0.67, 0.53))
-		draw_line(Vector2(pier_x, y + 190.0), Vector2(pier_x + 96.0, y + 190.0), Color(0.94, 0.85, 0.67), 3.0)
-		# White moored sailing boat with soft shadow and an unobtrusive wake.
-		if i % 3 != 1:
-			var boat_x := 330.0 if left_side else 400.0
-			var boat_y := y + 83.0
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(boat_x, boat_y - 44.0), Vector2(boat_x - 15.0, boat_y + 20.0),
-				Vector2(boat_x, boat_y + 46.0), Vector2(boat_x + 15.0, boat_y + 20.0)
-			]), Color(0.06, 0.15, 0.19, 0.28))
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(boat_x, boat_y - 51.0), Vector2(boat_x - 12.0, boat_y + 14.0),
-				Vector2(boat_x, boat_y + 38.0), Vector2(boat_x + 12.0, boat_y + 14.0)
-			]), Color(0.88, 0.90, 0.80))
-			draw_line(Vector2(boat_x, boat_y - 28.0), Vector2(boat_x, boat_y + 30.0), Color(0.25, 0.43, 0.48), 2.0)
-			draw_line(Vector2(boat_x - 19.0, boat_y + 28.0), Vector2(boat_x - 24.0, boat_y + 57.0), Color(0.78, 0.96, 0.94, 0.32), 2.0)
-			draw_line(Vector2(boat_x + 19.0, boat_y + 28.0), Vector2(boat_x + 24.0, boat_y + 57.0), Color(0.78, 0.96, 0.94, 0.32), 2.0)
-
-	# Light foam bands float above the water, separate from the coastline.
-	for i in range(20):
-		var y := fposmod(float(i) * 70.0 + split_foam_scroll + 70.0, 1400.0) - 70.0
-		if y > H + 10.0 or y + 16.0 < -10.0:
-			continue
-		var x := 178.0 + float((i * 137) % 355)
-		draw_line(Vector2(x, y), Vector2(x + 66.0, y + 4.0), Color(0.78, 0.96, 0.89, 0.28), 2.0, true)
-		draw_line(Vector2(x + 23.0, y + 11.0), Vector2(x + 51.0, y + 13.0), Color(0.91, 0.96, 0.84, 0.16), 1.0, true)
+	CROATIA_ENVIRONMENT.background(self,"SPLIT")
 
 
 func update_osijek_background(delta: float) -> void:
@@ -537,62 +473,7 @@ func update_osijek_background(delta: float) -> void:
 
 
 func draw_osijek_background() -> void:
-	# Osijek: Drava river, shaded green embankments, pedestrian bridges and foliage.
-	# Pure background artwork: no added nodes, collisions or gameplay modifications.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.055, 0.205, 0.225))
-	# Wide calm-current patches, repeated seamlessly.
-	for i in range(12):
-		var y := fposmod(float(i) * 100.0 + osijek_water_scroll + 100.0, 1200.0) - 100.0
-		if y > H + 5.0 or y + 54.0 < -5.0:
-			continue
-		draw_rect(Rect2(0.0, y, W, 48.0), Color(0.12, 0.35, 0.32, 0.18))
-		draw_line(Vector2(208.0, y + 18.0), Vector2(512.0, y + 19.0), Color(0.46, 0.72, 0.58, 0.14), 2.0)
-	# Each tile is 320px high, and all decorations for that tile move together.
-	for i in range(OSIJEK_BANK_TILES):
-		var y := fposmod(float(i) * OSIJEK_BANK_SPACING + osijek_bank_scroll + OSIJEK_BANK_SPACING, OSIJEK_BANK_PERIOD) - OSIJEK_BANK_SPACING
-		if y > H + 30.0 or y + 320.0 < -30.0:
-			continue
-		var left := i % 2 == 0
-		# Two river banks, with different shades for a little top-down depth.
-		for side in range(2):
-			var on_left := side == 0
-			var edge_x := 139.0 if on_left else W - 139.0
-			var land_x := 0.0 if on_left else W - 139.0
-			draw_rect(Rect2(land_x, y + 8.0, 139.0, 300.0), Color(0.16, 0.31, 0.16))
-			draw_rect(Rect2(land_x, y + 14.0, 139.0, 278.0), Color(0.22, 0.39, 0.19))
-			draw_rect(Rect2(edge_x - 11.0 if on_left else edge_x, y + 8.0, 11.0, 300.0), Color(0.43, 0.49, 0.29))
-			# Embankment walkway with paving, visible from above.
-			var walk_x := 110.0 if on_left else W - 119.0
-			draw_rect(Rect2(walk_x, y + 14.0, 9.0, 278.0), Color(0.64, 0.60, 0.46))
-			for k in range(6):
-				var tree_y := y + 37.0 + float(k) * 47.0
-				var tree_x := 36.0 + float((i * 13 + k * 19) % 52) if on_left else W - 36.0 - float((i * 11 + k * 17) % 52)
-				draw_circle(Vector2(tree_x + 5.0, tree_y + 7.0), 20.0, Color(0.035, 0.12, 0.07, 0.30))
-				draw_circle(Vector2(tree_x, tree_y), 19.0, Color(0.09, 0.28, 0.12))
-				draw_circle(Vector2(tree_x - 5.0, tree_y - 4.0), 12.0, Color(0.20, 0.47, 0.20))
-		# A long bridge every second tile. It travels with this exact tile.
-		if i % 2 == 0:
-			var bridge_y := y + 184.0
-			draw_rect(Rect2(103.0, bridge_y + 9.0, 514.0, 25.0), Color(0.02, 0.08, 0.09, 0.32))
-			draw_rect(Rect2(103.0, bridge_y, 514.0, 20.0), Color(0.58, 0.61, 0.55))
-			draw_line(Vector2(103.0, bridge_y + 2.0), Vector2(617.0, bridge_y + 2.0), Color(0.88, 0.85, 0.70), 3.0)
-			draw_line(Vector2(103.0, bridge_y + 18.0), Vector2(617.0, bridge_y + 18.0), Color(0.24, 0.32, 0.31), 3.0)
-			for j in range(9):
-				var bx := 130.0 + float(j) * 56.0
-				draw_line(Vector2(bx, bridge_y - 1.0), Vector2(bx, bridge_y + 19.0), Color(0.80, 0.82, 0.74), 2.0)
-		else:
-			# Reed beds along the river edge on tiles without a bridge.
-			var reeds_x := 145.0 if left else W - 145.0
-			for reed in range(7):
-				var ry := y + 30.0 + float(reed) * 39.0
-				draw_line(Vector2(reeds_x - 4.0, ry + 11.0), Vector2(reeds_x + 7.0, ry - 8.0), Color(0.47, 0.61, 0.26, 0.72), 2.0)
-	# Subtle close water glints, scrolling independently from the bridges.
-	for i in range(20):
-		var y := fposmod(float(i) * 70.0 + osijek_ripple_scroll + 70.0, 1400.0) - 70.0
-		if y > H + 10.0 or y + 12.0 < -10.0:
-			continue
-		var x := 178.0 + float((i * 127) % 340)
-		draw_line(Vector2(x, y), Vector2(x + 52.0, y + 2.0), Color(0.61, 0.88, 0.73, 0.24), 2.0, true)
+	CROATIA_ENVIRONMENT.background(self,"OSIJEK")
 
 
 func update_zagreb_background(delta: float) -> void:
@@ -602,325 +483,228 @@ func update_zagreb_background(delta: float) -> void:
 
 
 func draw_zagreb_background() -> void:
-	# Zagreb during the invasion: dark asphalt, tram tracks, damaged rooftops,
-	# courtyard trees, distant smoke and a handful of warning beacons.
-	# Presentation only. No new physics objects or gameplay entities.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.085, 0.095, 0.13))
-	# Central boulevard and rails, designed to scroll smoothly under the ship.
-	draw_rect(Rect2(255.0, 0.0, 210.0, H), Color(0.14, 0.155, 0.175))
-	draw_rect(Rect2(261.0, 0.0, 5.0, H), Color(0.29, 0.30, 0.30))
-	draw_rect(Rect2(454.0, 0.0, 5.0, H), Color(0.29, 0.30, 0.30))
-	draw_line(Vector2(322.0, 0.0), Vector2(322.0, H), Color(0.47, 0.45, 0.35, 0.65), 2.0)
-	draw_line(Vector2(397.0, 0.0), Vector2(397.0, H), Color(0.47, 0.45, 0.35, 0.65), 2.0)
-	# Distant shifting clouds / low-contrast smoke shadows.
-	for cloud in range(12):
-		var cloud_y := fposmod(float(cloud) * 120.0 + zagreb_detail_scroll + 120.0, 1440.0) - 120.0
-		if cloud_y > H + 65.0 or cloud_y < -90.0:
-			continue
-		var cloud_x := 60.0 + float((cloud * 173) % 585)
-		draw_circle(Vector2(cloud_x, cloud_y), 50.0, Color(0.23, 0.24, 0.28, 0.08))
-		draw_circle(Vector2(cloud_x + 28.0, cloud_y + 18.0), 39.0, Color(0.27, 0.26, 0.29, 0.08))
-	# Street furniture and left/right masonry repeat as a complete 1800px cycle.
-	for block in range(ZAGREB_BLOCK_COUNT):
-		var block_y := fposmod(float(block) * ZAGREB_BLOCK_SPACING + zagreb_city_scroll + ZAGREB_BLOCK_SPACING, ZAGREB_BLOCK_PERIOD) - ZAGREB_BLOCK_SPACING
-		if block_y > H + 30.0 or block_y + ZAGREB_BLOCK_SPACING < -30.0:
-			continue
-		for side in range(2):
-			var on_left := side == 0
-			var building_x := 18.0 if on_left else 483.0
-			var facade := Color(0.30, 0.31, 0.33) if block % 2 == 0 else Color(0.35, 0.29, 0.28)
-			var roof := Color(0.47, 0.24, 0.21) if block % 3 != 0 else Color(0.31, 0.34, 0.36)
-			# Offset shadow provides depth without sprites or per-frame allocation of textures.
-			draw_rect(Rect2(building_x + 12.0, block_y + 31.0, 221.0, 231.0), Color(0.015, 0.02, 0.035, 0.42))
-			draw_rect(Rect2(building_x, block_y + 20.0, 218.0, 227.0), facade)
-			draw_rect(Rect2(building_x + 9.0, block_y + 28.0, 198.0, 210.0), roof)
-			draw_rect(Rect2(building_x + 21.0, block_y + 42.0, 173.0, 180.0), Color(0.38, 0.21, 0.20, 0.65))
-			for window_row in range(4):
-				for window_column in range(3):
-					var win_x := building_x + 38.0 + float(window_column) * 55.0
-					var win_y := block_y + 52.0 + float(window_row) * 42.0
-					var broken := (block + side + window_row * 3 + window_column) % 5 == 0
-					draw_rect(Rect2(win_x, win_y, 16.0, 20.0), Color(0.065, 0.10, 0.13) if broken else Color(0.57, 0.58, 0.53))
-			# Scorched roof corner and exposed beams; all fixed to the same tile.
-			if (block + side) % 3 == 0:
-				var burn_x := building_x + (151.0 if on_left else 36.0)
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(burn_x, block_y + 34.0),
-					Vector2(burn_x + 39.0, block_y + 43.0),
-					Vector2(burn_x + 31.0, block_y + 79.0),
-					Vector2(burn_x - 5.0, block_y + 70.0)
-				]), Color(0.08, 0.075, 0.085))
-				draw_line(Vector2(burn_x + 6.0, block_y + 48.0), Vector2(burn_x + 25.0, block_y + 69.0), Color(0.63, 0.31, 0.16), 3.0)
-			else:
-				# Small rooftop planter for depth / variation.
-				draw_rect(Rect2(building_x + 86.0, block_y + 103.0, 43.0, 35.0), Color(0.18, 0.25, 0.20))
-				draw_circle(Vector2(building_x + 108.0, block_y + 118.0), 14.0, Color(0.20, 0.34, 0.19))
-		# Road crossing and zebra stripes are attached to the same tile period.
-		var crossing_y := block_y + 270.0
-		draw_rect(Rect2(265.0, crossing_y - 2.0, 190.0, 4.0), Color(0.24, 0.25, 0.25))
-		for stripe in range(7):
-			draw_rect(Rect2(282.0 + float(stripe) * 24.0, crossing_y + 6.0, 12.0, 27.0), Color(0.70, 0.67, 0.55, 0.50))
-		# Tram rail sleepers / paving marks.
-		for sleeper in range(5):
-			var sleeper_y := block_y + 25.0 + float(sleeper) * 55.0
-			draw_rect(Rect2(318.0, sleeper_y, 84.0, 4.0), Color(0.37, 0.35, 0.33, 0.48))
-		# A warning lamp flashes gently on a building roof, not on the HUD.
-		if block % 2 == 0:
-			var beacon_x := 223.0 if block % 4 == 0 else 496.0
-			var beacon_y := block_y + 26.0
-			var brightness := 0.50 + 0.38 * sin(level_time * 4.2 + float(block))
-			draw_circle(Vector2(beacon_x, beacon_y), 5.0, Color(1.0, 0.22, 0.13, brightness))
+	CROATIA_ENVIRONMENT.background(self,"ZAGREB")
 
 
 func draw_player_ship_25d(pos: Vector2, engine_power: float = 1.0) -> void:
-	
-	# Shadow
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(5, -24),
-		pos + Vector2(-30, 23),
-		pos + Vector2(5, 17),
-		pos + Vector2(35, 23)
-	]), Color(0.0, 0.0, 0.0, 0.32))
-
-	# Dark lower hull
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(0, -30),
-		pos + Vector2(-18, 8),
-		pos + Vector2(-10, 20),
-		pos + Vector2(0, 12),
-		pos + Vector2(10, 20),
-		pos + Vector2(18, 8)
-	]), Color(0.08, 0.24, 0.42))
-
-	# Main blue hull
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(0, -34),
-		pos + Vector2(-20, 10),
-		pos + Vector2(-9, 18),
-		pos + Vector2(0, 10),
-		pos + Vector2(9, 18),
-		pos + Vector2(20, 10)
-	]), Color(0.30, 0.78, 1.0))
-
-	# Left wing
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(-20, 8),
-		pos + Vector2(-36, 25),
-		pos + Vector2(-11, 15)
-	]), Color(0.18, 0.56, 0.90))
-
-	# Right wing
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(20, 8),
-		pos + Vector2(36, 25),
-		pos + Vector2(11, 15)
-	]), Color(0.18, 0.56, 0.90))
-
-	# Cockpit
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(0, -10),
-		pos + Vector2(-8, 4),
-		pos + Vector2(0, 10),
-		pos + Vector2(8, 4)
-	]), Color(0.10, 0.23, 0.45))
-
-	draw_circle(pos, 5.5, Color(0.72, 0.95, 1.0))
-
-	# Metallic highlights
-	draw_line(
-		pos + Vector2(0, -28),
-		pos + Vector2(0, 12),
-		Color(0.88, 1.0, 1.0, 0.55),
-		2.0,
-		true
-	)
-
-	# Animated engine flames
-	var flame_shift := sin(Time.get_ticks_msec() * 0.02) * 2.0
-
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(-7, 18),
-		pos + Vector2(0, 18.0 + (14.0 + flame_shift) * engine_power),
-		pos + Vector2(7, 18)
-	]), Color(1.0, 0.72, 0.22, 0.95))
-
-	draw_colored_polygon(PackedVector2Array([
-		pos + Vector2(-4, 18),
-		pos + Vector2(0, 18.0 + (8.0 + flame_shift * 0.7) * engine_power),
-		pos + Vector2(4, 18)
-	]), Color(1.0, 0.93, 0.45, 0.95))
+	PLAYER_SHIP.draw(self,pos,engine_power)
 
 # ENEMY 2.5D VISUALS - presentation only; no gameplay or hitbox changes.
 # The colors, highlights and cast shadows simulate depth in our Node2D game.
-func draw_jellyfish_25d(pos: Vector2) -> void:
-	var sway := sin(level_time * 3.5 + pos.x * 0.012)
-	var pulse := sin(level_time * 4.0 + pos.x * 0.008)
-	# Soft water shadow, then animated translucent tentacles behind the bell.
-	draw_circle(pos + Vector2(7.0, 12.0), 23.0, Color(0.0, 0.05, 0.11, 0.23))
-	for t in range(-2, 3):
-		var root := pos + Vector2(float(t) * 8.0, 4.0)
-		var tip := pos + Vector2(float(t) * 8.0 + sway * (5.0 + absf(float(t)) * 2.0), 34.0 + pulse * 2.0)
-		var mid := (root + tip) * 0.5 + Vector2(-sway * 4.0, 0.0)
-		draw_line(root, mid, Color(0.11, 0.45, 0.68, 0.85), 6.0, true)
-		draw_line(mid, tip, Color(0.49, 0.91, 1.0, 0.85), 3.0, true)
-		draw_circle(tip, 2.2, Color(0.65, 0.98, 1.0, 0.78))
-	# Layered dome suggests glasslike volume; size stays near old collision area.
-	var crown := pos + Vector2(0.0, -7.0 + pulse * 1.5)
-	draw_circle(crown + Vector2(1.5, 3.5), 24.0, Color(0.06, 0.30, 0.53, 0.95))
-	draw_circle(crown, 22.0, Color(0.24, 0.67, 0.92, 0.94))
-	draw_circle(crown + Vector2(-5.0, -6.0), 14.0, Color(0.58, 0.88, 1.0, 0.75))
-	draw_circle(crown + Vector2(-9.0, -11.0), 5.0, Color(0.91, 1.0, 1.0, 0.84))
-	draw_arc(crown, 23.0, PI + 0.12, TAU - 0.12, 24, Color(0.76, 0.97, 1.0, 0.95), 2.8, true)
-	draw_line(pos + Vector2(-17.0, 8.0), pos + Vector2(18.0, 8.0), Color(0.78, 0.96, 1.0, 0.72), 3.0, true)
+func draw_jellyfish_25d(pos: Vector2, cached_sway: float = NAN, cached_pulse: float = NAN, size_scale: float = 1.0) -> void:
+	var sway := sin(level_time*3.5+pos.x*.012) if is_nan(cached_sway) else cached_sway
+	var pulse := sin(level_time*4+pos.x*.008) if is_nan(cached_pulse) else cached_pulse
+	MARINE_ART.draw_jelly(self,pos,sway,pulse,size_scale)
 
 
-func draw_crab_25d(pos: Vector2, shell_remaining: int = -1, shell_max: int = 0) -> void:
-	var claw_motion := sin(level_time * 4.8 + pos.x * 0.015) * 3.0
-	# Offset shadow and rear legs produce a raised armored body.
-	draw_circle(pos + Vector2(5.0, 9.0), 26.0, Color(0.0, 0.03, 0.07, 0.35))
-	for side in [-1.0, 1.0]:
-		for n in range(3):
-			var y := -11.0 + float(n) * 12.0
-			draw_line(pos + Vector2(side * 15.0, y), pos + Vector2(side * 28.0, y + 9.0), Color(0.34, 0.08, 0.10), 6.0, true)
-		# Red armored pincers and their contrasting reflective edges.
-		var claw := pos + Vector2(side * 27.0, 5.0 + claw_motion * side)
-		draw_line(pos + Vector2(side * 15.0, 6.0), claw, Color(0.55, 0.12, 0.11), 9.0, true)
-		draw_circle(claw, 10.0, Color(0.59, 0.11, 0.12))
-		draw_circle(claw + Vector2(-3.0, -4.0), 6.5, Color(1.0, 0.44, 0.25))
-		draw_line(claw + Vector2(0.0, 1.0), claw + Vector2(side * 8.0, 10.0), Color(1.0, 0.57, 0.36), 4.0, true)
-	# Carapace has a shaded rim, elevated top and chitin plates.
-	draw_circle(pos + Vector2(1.5, 4.0), 23.0, Color(0.39, 0.07, 0.12))
-	draw_circle(pos + Vector2(0.0, -1.0), 21.0, Color(0.81, 0.20, 0.16))
-	draw_circle(pos + Vector2(-5.0, -7.0), 13.0, Color(1.0, 0.43, 0.28))
-	draw_arc(pos + Vector2(0.0, -1.0), 20.0, PI + 0.38, TAU - 0.42, 22, Color(1.0, 0.68, 0.43), 3.0, true)
-	draw_line(pos + Vector2(-16.0, 7.0), pos + Vector2(16.0, 7.0), Color(0.49, 0.08, 0.12), 4.0, true)
-	if shell_max > 0 and shell_remaining < shell_max:
-		# Cosmetic shell sectors follow the crab's existing HP, not new armor HP.
-		for plate in range(maxi(0, shell_remaining), shell_max):
-			var sector := PackedVector2Array([pos])
-			for step in range(7):
-				var angle := -PI / 2.0 + (float(plate) + float(step) / 6.0) * TAU / float(shell_max)
-				sector.append(pos + Vector2(cos(angle), sin(angle)) * 20.0)
-			draw_colored_polygon(sector, Color(0.20, 0.055, 0.08))
-		if shell_remaining <= maxi(1, int(float(shell_max) / 3.0)):
-			draw_reactive_armor_core(pos, Vector2(-5.0, 6.0))
-	draw_circle(pos + Vector2(-7.0, -4.0), 2.2, Color(0.23, 0.07, 0.12))
-	draw_circle(pos + Vector2(7.0, -4.0), 2.2, Color(0.23, 0.07, 0.12))
+
+func draw_crab_25d(pos: Vector2, shell_remaining: int = -1, shell_max: int = 0, size_scale: float = 1.0, cached_claw: float = NAN, hide_core: bool = false) -> void:
+	var claw := sin(level_time*4.8+pos.x*.015)*3 if is_nan(cached_claw) else cached_claw
+	MARINE_ART.draw_crab(self,pos,claw,shell_remaining,shell_max,size_scale)
+	if shell_max > 0 and not hide_core and shell_remaining <= maxi(1,int(float(shell_max)/3)):
+		draw_reactive_armor_core(pos,Vector2(-5,6),size_scale)
 
 
-func draw_atlantean_lancer(pos: Vector2) -> void:
+
+func draw_atlantean_lancer(pos: Vector2, size_scale: float = 1.0) -> void:
+	if level >= 26 and level <= 50:
+		BOSNIA_ART.enemy(self,pos,3,level_time,size_scale)
+		return
 	# Turquoise-and-gold trident soldier; original geometric artwork.
-	draw_colored_polygon(PackedVector2Array([pos + Vector2(0,-30), pos + Vector2(-20,0), pos + Vector2(-12,24), pos + Vector2(12,24), pos + Vector2(20,0)]), Color(0.08,0.63,0.64))
-	draw_circle(pos + Vector2(0,-12), 9, Color(0.92,0.71,0.32))
-	draw_line(pos + Vector2(13,-29), pos + Vector2(13,28), Color(1.0,0.83,0.44), 4)
+	draw_colored_polygon(PackedVector2Array([pos + Vector2(0,-30)*size_scale, pos + Vector2(-20,0)*size_scale, pos + Vector2(-12,24)*size_scale, pos + Vector2(12,24)*size_scale, pos + Vector2(20,0)*size_scale]), Color(0.08,0.63,0.64))
+	draw_circle(pos + Vector2(0,-12)*size_scale, 9*size_scale, Color(0.92,0.71,0.32))
+	draw_line(pos + Vector2(13,-29)*size_scale, pos + Vector2(13,28)*size_scale, Color(1.0,0.83,0.44), 4*size_scale)
 	for dx in [-8.0, 0.0, 8.0]:
-		draw_line(pos + Vector2(13,-24), pos + Vector2(13+dx,-39), Color(1.0,0.87,0.52), 3)
+		draw_line(pos + Vector2(13,-24)*size_scale, pos + Vector2(13+dx,-39)*size_scale, Color(1.0,0.87,0.52), 3*size_scale)
+	draw_line(pos+Vector2(-15,-2)*size_scale,pos+Vector2(-10,17)*size_scale,Color(.025,.24,.33),4*size_scale,true)
+	draw_line(pos+Vector2(-12,-4)*size_scale,pos+Vector2(-7,12)*size_scale,Color(.42,.89,.88),2*size_scale,true)
+	draw_line(pos+Vector2(-5,1)*size_scale,pos+Vector2(5,1)*size_scale,Color(.88,.71,.37),2*size_scale,true)
+	draw_line(pos+Vector2(-4,-13)*size_scale,pos+Vector2(4,-13)*size_scale,Color(.04,.14,.24),2.5*size_scale,true)
 
 
-func draw_coral_colossus(pos: Vector2, armor_left: int = 3, enhanced_armor: bool = false) -> void:
+
+func draw_coral_colossus(pos: Vector2, armor_left: int = 3, enhanced_armor: bool = false, size_scale: float = 1.0) -> void:
+	if level >= 26 and level <= 50:
+		BOSNIA_ART.enemy(self,pos,4,level_time,size_scale,armor_left)
+		return
 	# Armored coral colossus with branching red-orange horns.
-	draw_rect(Rect2(pos.x-33,pos.y-26,66,58), Color(0.55,0.18,0.15))
-	draw_rect(Rect2(pos.x-24,pos.y-19,48,42), Color(0.24,0.21,0.22))
+	draw_rect(Rect2(pos+Vector2(-33,-26)*size_scale,Vector2(66,58)*size_scale), Color(0.55,0.18,0.15))
+	draw_rect(Rect2(pos+Vector2(-24,-19)*size_scale,Vector2(48,42)*size_scale), Color(0.24,0.21,0.22))
 	if enhanced_armor and armor_left <= 1:
 		# The right-hand plates have gone: illuminate the exposed recess only.
-		draw_reactive_armor_core(pos)
+		draw_reactive_armor_core(pos,Vector2(9.0,8.0),size_scale)
 	# Three detachable armor plates. Missing pieces reveal the dark core.
 	for plate in range(clampi(armor_left, 0, 3)):
-		var armor_x: float = pos.x - 22.0 + float(plate) * 15.0
-		draw_rect(Rect2(armor_x, pos.y - 18.0, 14.0, 39.0), Color(0.94, 0.43, 0.23))
-		draw_rect(Rect2(armor_x, pos.y - 18.0, 14.0, 4.0), Color(1.0, 0.75, 0.45))
+		var armor_x: float = pos.x + (-22.0 + float(plate) * 15.0)*size_scale
+		draw_rect(Rect2(armor_x, pos.y - 18.0*size_scale, 14.0*size_scale, 39.0*size_scale), Color(0.94, 0.43, 0.23))
+		draw_rect(Rect2(armor_x, pos.y - 18.0*size_scale, 14.0*size_scale, 4.0*size_scale), Color(1.0, 0.75, 0.45))
 	for dx in [-24.0,24.0]:
-		draw_line(pos + Vector2(dx,-17), pos + Vector2(dx*1.4,-39), Color(1.0,0.61,0.34), 7)
-	draw_circle(pos + Vector2(-10,-7), 5, Color(0.08,0.23,0.31))
-	draw_circle(pos + Vector2(10,-7), 5, Color(0.08,0.23,0.31))
-	draw_arc(pos, 33, 0, TAU, 32, Color(1.0,0.75,0.44,0.67), 3)
+		draw_line(pos + Vector2(dx,-17)*size_scale, pos + Vector2(dx*1.4,-39)*size_scale, Color(1.0,0.61,0.34), 7*size_scale)
+	draw_circle(pos + Vector2(-10,-7)*size_scale, 5*size_scale, Color(0.08,0.23,0.31))
+	draw_circle(pos + Vector2(10,-7)*size_scale, 5*size_scale, Color(0.08,0.23,0.31))
+	draw_arc(pos, 33*size_scale, 0, TAU, 32, Color(1.0,0.75,0.44,0.67), 3*size_scale)
+	for side in [-1,1]:
+		draw_line(pos+Vector2(side*28,-12)*size_scale,pos+Vector2(side*28,21)*size_scale,Color(.28,.10,.14),3*size_scale,true)
+		draw_circle(pos+Vector2(side*10,-7)*size_scale,2.2*size_scale,Color(.50,.93,1))
+	for plate in range(clampi(armor_left,0,3)):
+		var q := pos+Vector2(-16+plate*15,13)*size_scale
+		draw_line(q,q+Vector2(4,-5)*size_scale,Color(.46,.19,.15),2*size_scale,true)
 
 
-func draw_reactive_armor_core(pos: Vector2, offset: Vector2 = Vector2(9.0, 8.0)) -> void:
-	var core_pos := pos + offset
+
+func draw_reactive_armor_core(pos: Vector2, offset: Vector2 = Vector2(9.0, 8.0), size_scale: float = 1.0) -> void:
+	var core_pos := pos + offset*size_scale
 	var pulse := 0.88 + 0.12 * sin(level_time * 4.0 + pos.y * 0.015)
-	draw_circle(core_pos, 16.0, Color(0.08, 0.58, 1.0, 0.16 * pulse))
-	draw_circle(core_pos, 12.0, Color(0.05, 0.75, 1.0, 0.28 * pulse))
-	draw_circle(core_pos, 7.5 * pulse, Color(0.18, 0.88, 1.0, 0.95))
-	draw_circle(core_pos, 3.5, Color(0.81, 1.0, 1.0))
-	draw_arc(core_pos, 10.0, 0.0, TAU, 24, Color(0.25, 0.9, 1.0, 0.8 * pulse), 1.5, true)
+	draw_circle(core_pos, 16.0*size_scale, Color(0.08, 0.58, 1.0, 0.16 * pulse))
+	draw_circle(core_pos, 12.0*size_scale, Color(0.05, 0.75, 1.0, 0.28 * pulse))
+	draw_circle(core_pos, 7.5*size_scale * pulse, Color(0.18, 0.88, 1.0, 0.95))
+	draw_circle(core_pos, 3.5*size_scale, Color(0.81, 1.0, 1.0))
+	draw_arc(core_pos, 10.0*size_scale, 0.0, TAU, 24, Color(0.25, 0.9, 1.0, 0.8 * pulse), 1.5*size_scale, true)
 
 
-func draw_abyssal_siren(pos: Vector2) -> void:
+func draw_abyssal_siren(pos: Vector2, cached_sway: float = NAN, size_scale: float = 1.0) -> void:
+	if level >= 26 and level <= 50:
+		BOSNIA_ART.enemy(self,pos,5,level_time,size_scale,3,cached_sway/7 if not is_nan(cached_sway) else NAN)
+		return
 	# Violet oracle with floating tail and energy halo.
-	var sway: float = sin(level_time*3.5 + pos.x*0.01)*7.0
-	draw_arc(pos+Vector2(0,-13), 29, 0, TAU, 32, Color(0.70,0.43,1.0,0.8), 3)
-	draw_colored_polygon(PackedVector2Array([pos+Vector2(0,-31), pos+Vector2(-18,-5), pos+Vector2(-12,17), pos+Vector2(sway,35), pos+Vector2(15,11), pos+Vector2(18,-5)]),Color(0.34,0.16,0.60))
-	draw_circle(pos + Vector2(0,-15), 12, Color(0.70,0.49,0.95))
+	var sway: float = sin(level_time*3.5 + pos.x*0.01)*7.0 if is_nan(cached_sway) else cached_sway
+	draw_arc(pos+Vector2(0,-13)*size_scale, 29*size_scale, 0, TAU, 32, Color(0.70,0.43,1.0,0.8), 3*size_scale)
+	draw_colored_polygon(PackedVector2Array([pos+Vector2(0,-31)*size_scale, pos+Vector2(-18,-5)*size_scale, pos+Vector2(-12,17)*size_scale, pos+Vector2(sway,35)*size_scale, pos+Vector2(15,11)*size_scale, pos+Vector2(18,-5)*size_scale]),Color(0.34,0.16,0.60))
+	draw_circle(pos + Vector2(0,-15)*size_scale, 12*size_scale, Color(0.70,0.49,0.95))
 	for eye_x in [-5.0,5.0]:
-		draw_circle(pos + Vector2(eye_x,-16), 2.4, Color(0.71,0.96,1.0))
-
-
-func draw_eel_25d(pos: Vector2) -> void:
-	var wiggle := sin(level_time * 7.5 + pos.x * 0.015) * 6.0
-	var tail := pos + Vector2(-22.0, 18.0 + wiggle)
-	var spine := pos + Vector2(-7.0, 13.0 - wiggle * 0.35)
-	var middle := pos + Vector2(7.0, 3.0 + wiggle * 0.45)
-	var head := pos + Vector2(13.0, -17.0)
-	# Consistent 2D depth through a darker offset silhouette.
-	var shade := Vector2(5.0, 6.0)
-	draw_line(tail + shade, spine + shade, Color(0.02, 0.15, 0.11, 0.38), 24.0, true)
-	draw_line(spine + shade, middle + shade, Color(0.02, 0.15, 0.11, 0.38), 24.0, true)
-	draw_line(middle + shade, head + shade, Color(0.02, 0.15, 0.11, 0.38), 23.0, true)
-	for segment in range(3):
-		var a := tail if segment == 0 else (spine if segment == 1 else middle)
-		var b := spine if segment == 0 else (middle if segment == 1 else head)
-		draw_line(a, b, Color(0.13, 0.35, 0.09), 21.0, true)
-		draw_line(a + Vector2(-3.0, -3.0), b + Vector2(-3.0, -3.0), Color(0.48, 0.91, 0.18), 13.0, true)
-		draw_line(a + Vector2(-5.0, -5.0), b + Vector2(-5.0, -5.0), Color(0.83, 1.0, 0.38, 0.68), 3.0, true)
-	draw_circle(head, 12.0, Color(0.30, 0.68, 0.12))
-	draw_circle(head + Vector2(-3.0, -4.0), 8.0, Color(0.71, 1.0, 0.23))
-	draw_circle(head + Vector2(-4.0, -5.0), 2.8, Color.WHITE)
-	draw_circle(head + Vector2(-4.0, -5.0), 1.3, Color(0.08, 0.17, 0.06))
-	# Short electrical arcs flicker without adding projectiles or damage.
-	var spark := sin(level_time * 11.0 + pos.x * 0.04)
-	if spark > 0.55:
-		draw_polyline(PackedVector2Array([
-			middle + Vector2(-8.0, -13.0),
-			middle + Vector2(-1.0, -19.0),
-			middle + Vector2(4.0, -13.0),
-			middle + Vector2(10.0, -18.0)
-		]), Color(0.77, 1.0, 0.49, 0.88), 2.0, true)
+		draw_circle(pos + Vector2(eye_x,-16)*size_scale, 2.4*size_scale, Color(0.71,0.96,1.0))
+	draw_line(pos+Vector2(-11,-2)*size_scale,pos+Vector2(-6,12)*size_scale,Color(.53,.39,.78),2*size_scale,true)
+	draw_line(pos+Vector2(-5,0)*size_scale,pos+Vector2(5,0)*size_scale,Color(.93,.72,.42),2*size_scale,true)
 
 
 
-# Presentation-only 2.5D boss artwork. Boss movement, shield charges, hitboxes,
-# projectile patterns, HP and rewards stay in the unchanged gameplay functions.
-func draw_boss_25d(pos: Vector2) -> void:
-	if level == CROATIA_FINAL_LEVEL:
-		draw_zone_guardian_25d(pos)
-	elif in_bosnia():
-		draw_atlantean_guardian(pos)
+func draw_eel_25d(pos: Vector2, cached_wiggle: float = NAN, cached_spark: float = NAN, size_scale: float = 1.0) -> void:
+	var wiggle := sin(level_time*7.5+pos.x*.015)*6 if is_nan(cached_wiggle) else cached_wiggle
+	var spark := sin(level_time*11+pos.x*.04) if is_nan(cached_spark) else cached_spark
+	MARINE_ART.draw_eel(self,pos,wiggle,spark,size_scale)
+
+
+
+func draw_horde_light_enemy(pos: Vector2, kind: int, size_scale: float = 1.0) -> void:
+	if level >= 26 and level <= 50 and kind in [3,5]:
+		BOSNIA_ART.enemy(self,pos,kind,level_time,size_scale)
+		return
+	# Same procedural art, baked at subpixel amplitude steps. World motion and
+	# animation frequencies still run every frame; tanks retain live armor art.
+	var tile := 0
+	if kind == 0:
+		var sway := clampi(roundi((sin(level_time*3.5+pos.x*0.012)+1.0)*8.0),0,16)
+		var pulse := clampi(roundi((sin(level_time*4.0+pos.x*0.008)+1.0)*4.0),0,8)
+		tile = 100+pulse*17+sway
+	elif kind == 2:
+		tile = 34+clampi(roundi((sin(level_time*7.5+pos.x*0.015)+1.0)*16.0),0,32)
+		if sin(level_time*11.0+pos.x*0.04) > 0.55: tile += 33
+	elif kind == 5:
+		tile = 1+clampi(roundi((sin(level_time*3.5+pos.x*0.01)+1.0)*16.0),0,32)
+	draw_texture_rect_region(HORDE_ATLAS,Rect2(pos-Vector2(64,64)*size_scale,Vector2(128,128)*size_scale),
+		Rect2(float(tile%16)*128,floorf(float(tile)/16)*128,128,128))
+
+func boss_visual_scale() -> float:
+	return BOSS_VISUALS.scale_for(self)
+
+func boss_attack_origin(offset: Vector2) -> Vector2:
+	return BOSS_VISUALS.origin(self,offset)
+
+func boss_shield_radius() -> float:
+	return BOSS_VISUALS.shield_radius(self)
+
+func boss_shield_axes() -> Vector2:
+	return BOSS_VISUALS.shield_axes(self)
+
+func boss_hit_fraction(from_pos: Vector2, to_pos: Vector2, projectile_radius: float = 0.0) -> float:
+	# Swept ellipses follow the hull and side armor. The energy shield uses
+	# its visible outer boundary. No scene-node or projectile scaling is involved.
+	var shapes: Array[Vector3] = [] # center x, radius x, radius y
+	var local_y: Array[float] = []
+	if boss_shield_hp > 0:
+		var axes := boss_shield_axes()/boss_visual_scale()
+		shapes.assign([Vector3(0,axes.x,axes.y)])
+		local_y.assign([0.0])
+	elif in_serbia():
+		var id := SERBIA.city(level,sr_route)
+		if id == 1:
+			shapes.assign([Vector3(0,65,65),Vector3(-85,32,26),Vector3(85,32,26)])
+			local_y.assign([0.0,29.0,29.0])
+		else:
+			shapes.assign([Vector3(0,65,80),Vector3(-82,18,54),Vector3(82,18,54)])
+			local_y.assign([8.0,8.0,8.0])
+	elif in_macedonia():
+		match MACEDONIA.city(level,nm_route):
+			0:
+				shapes.assign([Vector3(0,64,70),Vector3(-70,21,38),Vector3(70,21,38)])
+				local_y.assign([5.0,8.0,8.0])
+			1:
+				shapes.assign([Vector3(0,77,77)])
+				local_y.assign([0.0])
+			2:
+				shapes.assign([Vector3(0,49,55),Vector3(29,46,35),Vector3(-20,48,38)])
+				local_y.assign([35.0,-50.0,-12.0])
+			3:
+				var side_x := 104.0 if boss_phase == 1 else 112.0
+				var side_radius := 35.0 if boss_phase == 1 else 39.0
+				shapes.assign([Vector3(0,79,100),Vector3(-side_x,side_radius,48),Vector3(side_x,side_radius,48)])
+				local_y.assign([4.0,0.0,0.0])
 	else:
-		draw_city_lieutenant_25d(pos, city_name())
+		var radius := 108.0 if level == CROATIA_FINAL_LEVEL else (60.0 if in_bosnia() else 65.0)
+		shapes.assign([Vector3(0,radius,radius)])
+		local_y.assign([10.0 if in_bosnia() else 0.0])
+		if not in_bosnia() and level != CROATIA_FINAL_LEVEL:
+			shapes.append(Vector3(-65,18,27))
+			shapes.append(Vector3(65,18,27))
+			local_y.append(-5.0)
+			local_y.append(-5.0)
+	var earliest := -1.0
+	var visual_scale := boss_visual_scale()
+	var rotation := 0.0 if boss_shield_hp > 0 else BOSS_VISUALS.art_rotation(self)
+	for i in range(shapes.size()):
+		var shape := shapes[i]
+		var center := Vector2(shape.x,local_y[i])*visual_scale
+		var axes := Vector2(shape.y,shape.z)*visual_scale+Vector2.ONE*projectile_radius
+		var local_from := (from_pos-Vector2(boss.get("prev_pos",boss.pos))).rotated(-rotation)-center
+		var local_to := (to_pos-Vector2(boss.pos)).rotated(-rotation)-center
+		var hit := swept_hit_fraction(local_from/axes,local_to/axes,Vector2.ZERO,Vector2.ZERO,1.0)
+		if hit >= 0 and (earliest < 0 or hit < earliest): earliest = hit
+	return earliest
+
+func draw_boss_25d(pos: Vector2) -> void:
+	draw_set_transform(pos,0,Vector2.ONE*boss_visual_scale())
+	if MINIBOSS_ART.applies(self):
+		MINIBOSS_ART.draw(self)
+	elif in_serbia():
+		SR_ART.draw_boss(self)
+	elif in_macedonia():
+		MACEDONIA.draw_boss(self,Vector2.ZERO,MACEDONIA.city(level,nm_route),level_time,boss_phase)
+	elif level == CROATIA_FINAL_LEVEL:
+		draw_zone_guardian_25d(Vector2.ZERO)
+	elif in_bosnia():
+		draw_atlantean_guardian(Vector2.ZERO)
+	else:
+		draw_city_lieutenant_25d(Vector2.ZERO,city_name())
+	if not MINIBOSS_ART.applies(self) and not in_macedonia(): FINAL_LOOK.boss_inlay(self,level_time)
+	draw_set_transform(Vector2.ZERO)
+	for layer in range(boss_shields):
+		var axes := boss_shield_axes()-Vector2.ONE*float(boss_shields-1-layer)*7.0*boss_visual_scale()
+		var ring := PackedVector2Array()
+		for point in range(65): ring.append(pos+Vector2.from_angle(TAU*point/64.0)*axes)
+		draw_polyline(ring,Color(.36,.88,1,.90-float(layer)*.13),3.5,true)
 
 
-func draw_atlantean_guardian(pos: Vector2) -> void:
+func draw_atlantean_guardian(_pos: Vector2) -> void:
 	var final_boss: bool = level == BOSNIA_FINAL_LEVEL
-	var boss_scale: float = 1.45 if final_boss else 1.0
-	draw_set_transform(pos, 0.0, Vector2.ONE * boss_scale)
-	draw_circle(Vector2(0, 10), 60, Color(0.08, 0.29, 0.37, 0.82))
-	draw_colored_polygon(PackedVector2Array([Vector2(0,-58), Vector2(-51,-8), Vector2(-37,54), Vector2(37,54), Vector2(51,-8)]), Color(0.14,0.48,0.57))
-	draw_circle(Vector2(0,-18), 24, Color(0.67,0.79,0.67))
-	for horn in [-1.0, 0.0, 1.0]:
-		var x: float = horn * 23.0
-		draw_colored_polygon(PackedVector2Array([Vector2(x-10,-43), Vector2(x,-85 if final_boss else -69), Vector2(x+10,-43)]),Color(0.97,0.77,0.31))
-	for eye_x in [-11.0, 11.0]:
+	BOSNIA_ART.guardian(self,final_boss,city_name(),level_time)
+	for eye_x in [-6.0, 6.0]:
 		var charging: bool = final_boss and (drowned_wave_warning > 0.0 or drowned_waves_remaining > 0)
 		if charging:
 			var glow: float = 0.55 + 0.45 * absf(sin(Time.get_ticks_msec() * 0.018))
-			draw_circle(Vector2(eye_x,-22), 13.0, Color(0.20, 0.85, 1.0, glow * 0.44))
-			draw_circle(Vector2(eye_x,-22), 7.0, Color(0.65, 1.0, 1.0, glow))
+			draw_circle(Vector2(eye_x,-46), 7.0, Color(0.20, 0.85, 1.0, glow * 0.18))
+			draw_circle(Vector2(eye_x,-46), 2.8, Color(0.65, 1.0, 1.0, glow))
 		else:
-			draw_circle(Vector2(eye_x,-22), 5, Color(0.51,1.0,0.90))
-	draw_set_transform(Vector2.ZERO)
-
-
+			draw_circle(Vector2(eye_x,-38 if not final_boss else -46), 2.3, Color(0.51,1.0,0.90))
 func rotate_polygon_points(points: Array[Vector2], center: Vector2, angle: float) -> PackedVector2Array:
 	var result := PackedVector2Array()
 	for point in points:
@@ -990,18 +774,11 @@ func draw_city_lieutenant_25d(pos: Vector2, city: String) -> void:
 	draw_circle(pos + Vector2(3, 5), 26.0, armor.darkened(0.5))
 	draw_circle(pos, 23.0, core_light)
 	draw_circle(pos + Vector2(-7, -8), 8.0, Color(1.0, 1.0, 1.0, 0.72))
-	# Every shield hit strips one visible shell from the lieutenant.
-	# Two rings correspond to the two existing shield hit points.
-	for shield_layer in range(boss_shields):
-		var layer_radius := 70.0 + float(shield_layer) * 7.0
-		var layer_alpha := 0.92 - float(shield_layer) * 0.17
-		draw_arc(pos, layer_radius, 0.0, TAU, 48, Color(0.32, 0.89, 1.0, layer_alpha), 3.5)
 
 
 func draw_zone_guardian_25d(pos: Vector2) -> void:
 	# Large final boss, visually distinct from the four city lieutenants.
-	# Main silhouette stays inside the existing ~108 px projectile hit radius
-	# except for decorative outer armor; physics remains unchanged.
+	# Authored geometry; the shared boss transform and swept hulls handle sizing.
 	var dark := Color(0.07, 0.13, 0.23)
 	var steel := Color(0.17, 0.38, 0.51)
 	var glow := Color(0.38, 0.91, 1.0)
@@ -1057,37 +834,54 @@ func draw_zone_guardian_25d(pos: Vector2) -> void:
 		draw_circle(orb_pos, 24.0, orb_halo)
 	draw_circle(orb_pos, 10.0, orb_color)
 	draw_circle(orb_pos + Vector2(-3.0, -4.0).rotated(body_rotation), 3.5, Color(1.0, 0.82, 0.82, 0.85))
-	# Each of the four shield hit points corresponds to a removable energy layer.
-	# Second shield phase adds the four rings back automatically at half HP.
-	for shield_layer in range(boss_shields):
-		var layer_radius := 113.0 + float(shield_layer) * 7.0
-		var layer_alpha := 0.90 - float(shield_layer) * 0.13
-		draw_arc(pos, layer_radius, 0.0, TAU, 64, Color(0.36, 0.88, 1.0, layer_alpha), 3.5)
 
 func city_name() -> String:
+	if in_serbia(): return SERBIA.CITIES[SERBIA.city(level,sr_route)]
+	if in_macedonia():
+		var id := MACEDONIA.city(level,nm_route)
+		return MACEDONIA.CITIES[maxi(0,id)]
+	if level == BRIMSTONE.LEVEL:
+		return "PODGORICA"
 	var slot := clampi(int(float(level - 1) / 5.0), 0, CITY_NAMES.size() - 1)
 	return CITY_NAMES[city_route[slot]] if slot < city_route.size() else CITY_NAMES[slot]
 
 
+func in_serbia() -> bool:
+	return level >= SERBIA.FIRST and level <= SERBIA.RESERVED
+
+func in_macedonia() -> bool:
+	return level >= MACEDONIA.FIRST and level <= MACEDONIA.LAST
+
+func campaign_hq_position() -> Vector2:
+	return GEOGRAPHY.hq_position()
+
 func in_bosnia() -> bool:
-	return level >= BOSNIA_START_LEVEL
+	return level >= BOSNIA_START_LEVEL and level <= BRIMSTONE.LEVEL
 
 
 func is_region_boss() -> bool:
-	return level == CROATIA_FINAL_LEVEL or level == BOSNIA_FINAL_LEVEL
+	return level == CROATIA_FINAL_LEVEL or level == BOSNIA_FINAL_LEVEL or level == MACEDONIA.LAST
 
 func city_mission() -> int:
+	if in_serbia(): return SERBIA.mission(level)
+	if in_macedonia(): return MACEDONIA.mission(level)
 	return ((level - 1) % 5) + 1
 
 func waves_for_level() -> int:
+	if level == SERBIA.RESERVED: return 0
 	if is_region_boss():
 		return 0 # Regional guardians are standalone boss fights.
 	return 2
 
 func enemies_per_wave() -> int:
+	if in_serbia(): return CAMPAIGN_DENSITY.per_wave((14+city_mission()*2)*2,CAMPAIGN_DENSITY.SERBIA_MULTIPLIER) if level < 100 else 0
+	if in_macedonia(): return 0 if level == MACEDONIA.LAST else CAMPAIGN_DENSITY.per_wave((10+city_mission()*2)*2,CAMPAIGN_DENSITY.MACEDONIA_MULTIPLIER,clampi(waves_spawned,1,2))
+	if level == BRIMSTONE.LEVEL:
+		return BRIMSTONE.wave_spec(survival_phase(),waves_spawned,level_time,survival_next_tank)["kinds"].size()
 	if is_region_boss():
 		return 0
-	return int(ENEMY_TOTAL_BY_CITY_STAGE[city_mission() - 1] / 2)
+	var density_multiplier := CAMPAIGN_DENSITY.BOSNIA_MULTIPLIER if in_bosnia() else CAMPAIGN_DENSITY.CROATIA_MULTIPLIER
+	return CAMPAIGN_DENSITY.per_wave(ENEMY_TOTAL_BY_CITY_STAGE[city_mission()-1],density_multiplier,clampi(waves_spawned,1,2))
 
 func make_arcade_sound(kind: String) -> AudioStreamWAV:
 	# PCM16 mono, entirely offline generated. No external sound files required.
@@ -1247,6 +1041,7 @@ func generate_retro_music(theme: String) -> AudioStreamWAV:
 
 
 func setup_retro_music() -> void:
+	music_streams["ending"] = FINAL_ART.memorial_music()
 	for theme in ["menu", "stage", "boss", "victory"]:
 		music_streams[theme] = generate_retro_music(theme)
 	music_player = AudioStreamPlayer.new()
@@ -1258,9 +1053,11 @@ func update_retro_music() -> void:
 	if music_player == null:
 		return
 	var needed := ""
-	if state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+	if FINALE.active(self) and (state == "playing" or state.begins_with("final_")):
+		needed = "ending" if finale.phase in ["fade","ending"] else "boss"
+	elif state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
 		needed = "menu"
-	elif state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait"]:
+	elif state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait", "montenegro_travel", "podgorica_intro"]:
 		needed = "boss" if boss_active or state in ["boss_intro", "boss_rewards"] else "stage"
 	elif state == "victory":
 		needed = "victory"
@@ -1274,6 +1071,9 @@ func update_retro_music() -> void:
 		music_player.play()
 	music_player.stream_paused = game_paused or debug_level_menu or debug_weapon_menu
 	music_player.volume_db = -80.0 if music_volume <= 0.0 else linear_to_db(music_volume)
+	if FINALE.active(self) and state.begins_with("final_"):
+		if finale.phase == "ending": music_player.volume_db -= 9.0
+		elif finale.phase == "fade": music_player.volume_db -= 9.0*clampf(float(finale.elapsed)/2.5,0,1)
 
 
 func update_sound_volumes() -> void:
@@ -1352,6 +1152,7 @@ func load_bindings_from_path(path: String) -> bool:
 
 
 func save_bindings() -> bool:
+	if debug_session_active(): return false
 	var path := controls_save_path()
 	var directory := path.get_base_dir()
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
@@ -1384,16 +1185,19 @@ func load_bindings() -> void:
 
 
 func key_down(action: int) -> bool:
+	if DEBUG_SELECT.enabled() and god_mode and bindings[action] == KEY_G: return false
 	# TAB is reserved for the status display, including legacy custom bindings.
-	if action < 5 and bindings[action] == KEY_TAB:
+	if (action < 5 and bindings[action] == KEY_TAB) or bindings[action] == KEY_T:
 		return false
 	return Input.is_physical_key_pressed(bindings[action])
 
 
 func draw_bindings_menu() -> void:
 	draw_menu_background()
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 	draw_rect(Rect2(64, 96, 592, 780), Color(0.04, 0.09, 0.18, 0.98))
 	text_at("KEYBOARD CONTROLS", 165, 158, 34, Color(0.64, 0.94, 1.0))
+	text_at("T - BRIMSTONE ACTIVE SKILL (FIXED)", 115, 850, 16, Color(1.0, 0.65, 0.27))
 	text_at("ENTER TO CHANGE THE SELECTED KEY", 150, 199, 18)
 	for i in range(BIND_ACTIONS.size() + 2):
 		var y := 229.0 + float(i) * 65.0
@@ -1413,9 +1217,20 @@ func draw_bindings_menu() -> void:
 	else:
 		text_at(binding_notice if not binding_notice.is_empty() else "UP/DOWN SELECT  ENTER CHANGE  ESC BACK", 114, 803, 17, Color(0.71, 0.96, 0.79))
 		text_at("ESC, ENTER AND GLOBAL HOTKEYS ARE RESERVED", 123, 832, 16)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _ready() -> void:
+	MARINE_ART.prepare()
+	FINAL_LOOK.prepare()
+	CACHED_COMBAT_ART.prepare()
+	# Scale the original 720x960 artwork uniformly into the 960x1280 design
+	# viewport. The responsive bounds below expose a wider world area.
+	scale = Vector2.ONE*DESIGN_TO_GAME_SCALE
+	configure_initial_window()
+	get_viewport().size_changed.connect(sync_playfield_width)
+	sync_playfield_width()
+	load_video_settings()
 	setup_arcade_audio()
 	setup_retro_music()
 	update_sound_volumes()
@@ -1424,6 +1239,7 @@ func _ready() -> void:
 	load_high_scores()
 	load_bindings()
 	read_campaign_save()
+	load_brimstone_unlock()
 	main_menu_selection = 0 if save_available else 1
 	score_name_field = LineEdit.new()
 	score_name_field.position = Vector2(226, 724)
@@ -1439,10 +1255,294 @@ func _ready() -> void:
 	queue_redraw()
 
 
+func sync_playfield_width() -> void:
+	if not is_inside_tree(): return # Detached fixtures have no active viewport.
+	# The 960x1280 design viewport maps to 900x1200 gameplay units. Keeping its
+	# portrait aspect avoids unlimited width growth on 16:9 desktop displays.
+	var visible_width := get_viewport_rect().size.x / DESIGN_TO_GAME_SCALE
+	var next_width := maxf(BASE_W, visible_width)
+	var next_height := maxf(BASE_H,get_viewport_rect().size.y/DESIGN_TO_GAME_SCALE)
+	var changed := not is_equal_approx(W,next_width) or not is_equal_approx(H,next_height)
+	W = next_width
+	H = next_height
+	# Keep the ship in the lower fifth of the active world at every viewport size.
+	PLAYER_Y = clampf(H*PLAYER_START_HEIGHT_RATIO,PLAYER_HALF_HEIGHT_FOR_CLEARANCE,H-40.0)
+	if changed and is_inside_tree(): queue_redraw()
+
+
+func configure_initial_window() -> void:
+	# Start at 88% of the monitor's usable height while retaining the portrait
+	# game aspect. Work-area bounds keep the title bar clear of the taskbar.
+	if DisplayServer.get_name() == "headless": return
+	var window := get_window()
+	window.mode = Window.MODE_WINDOWED
+	var screen := DisplayServer.window_get_current_screen(window.get_window_id())
+	var usable := DisplayServer.screen_get_usable_rect(screen)
+	var desired_height := maxi(480,roundi(float(usable.size.y)*DEFAULT_WINDOW_HEIGHT_RATIO))
+	var desired_width := roundi(float(desired_height)*float(BASE_W)/float(BASE_H))
+	var fit := minf(1.0,minf(float(maxi(320,usable.size.x-24))/float(desired_width),float(maxi(480,usable.size.y-48))/float(desired_height)))
+	var desired := Vector2i(maxi(320,roundi(float(desired_width)*fit)),maxi(480,roundi(float(desired_height)*fit)))
+	window.size = desired
+	window.position = centered_window_position(desired,screen)
+	video_pending_size = desired
+	video_pending_position = window.position
+	video_last_observed_size = desired
+	video_last_observed_position = window.position
+	video_last_observed_screen = screen
+	video_last_observed_mode = window.mode
+	video_size_index = preset_index_for_size(desired)
+	video_pending_mode = VIDEO_MODE_WINDOWED
+	video_mode_selection = VIDEO_MODE_WINDOWED
+
+
+func load_video_settings() -> void:
+	var config := ConfigFile.new()
+	if DisplayServer.get_name() == "headless": return
+	var window := get_window()
+	if config.load(VIDEO_SETTINGS_FILE) != OK:
+		video_pending_size = window.size
+		video_pending_position = window.position
+		video_size_index = preset_index_for_size(window.size)
+		video_pending_mode = VIDEO_MODE_WINDOWED
+		video_mode_selection = VIDEO_MODE_WINDOWED
+		return
+	var saved_mode := int(config.get_value("video","display_mode",VIDEO_MODE_WINDOWED))
+	# Read the previous two-field format written by early builds.
+	if not config.has_section_key("video","display_mode") and bool(config.get_value("video","fullscreen",false)):
+		saved_mode = VIDEO_MODE_BORDERLESS
+	video_preferred_fullscreen = int(config.get_value("video","preferred_fullscreen",VIDEO_MODE_EXCLUSIVE))
+	if video_preferred_fullscreen not in [VIDEO_MODE_BORDERLESS,VIDEO_MODE_EXCLUSIVE]: video_preferred_fullscreen = VIDEO_MODE_EXCLUSIVE
+	var screen_count := maxi(1,DisplayServer.get_screen_count())
+	var screen := clampi(int(config.get_value("video","screen",DisplayServer.window_get_current_screen(window.get_window_id()))),0,screen_count-1)
+	window.current_screen = screen
+	var saved_size := Vector2i(int(config.get_value("video","window_width",window.size.x)),int(config.get_value("video","window_height",window.size.y)))
+	if saved_size.x < 320 or saved_size.y < 480:
+		saved_size = default_window_size(screen)
+	video_pending_size = clamp_window_size(saved_size,screen)
+	video_size_index = preset_index_for_size(video_pending_size)
+	var saved_position := Vector2i(int(config.get_value("video","window_x",-2147483647)),int(config.get_value("video","window_y",-2147483647)))
+	if video_pending_size != saved_size or saved_position.x == -2147483647 or saved_position.y == -2147483647:
+		saved_position = centered_window_position(video_pending_size,screen)
+	else:
+		var clamped_position := clamp_window_position(saved_position,video_pending_size,screen)
+		saved_position = centered_window_position(video_pending_size,screen) if clamped_position != saved_position else clamped_position
+	window.mode = Window.MODE_WINDOWED
+	window.size = video_pending_size
+	window.position = saved_position
+	video_pending_position = saved_position
+	video_pending_mode = clampi(saved_mode,VIDEO_MODE_WINDOWED,VIDEO_MODE_EXCLUSIVE)
+	video_mode_selection = video_pending_mode
+	if video_pending_mode != VIDEO_MODE_WINDOWED:
+		apply_display_mode(video_pending_mode)
+	video_last_observed_size = window.size
+	video_last_observed_position = window.position
+	video_last_observed_screen = window.current_screen
+	video_last_observed_mode = window.mode
+
+
+func save_video_settings() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var config := ConfigFile.new()
+	config.load(VIDEO_SETTINGS_FILE) # Preserve any future/non-video settings in this file.
+	var window := get_window()
+	config.set_value("video","display_mode",video_pending_mode)
+	config.set_value("video","preferred_fullscreen",video_preferred_fullscreen)
+	if window.mode == Window.MODE_WINDOWED:
+		video_pending_size = window.size
+		video_pending_position = window.position
+		video_size_index = preset_index_for_size(window.size)
+		config.set_value("video","window_x",window.position.x)
+		config.set_value("video","window_y",window.position.y)
+		config.set_value("video","screen",window.current_screen)
+	config.set_value("video","window_preset",video_size_index)
+	config.set_value("video","window_width",video_pending_size.x)
+	config.set_value("video","window_height",video_pending_size.y)
+	var err := config.save(VIDEO_SETTINGS_FILE)
+	if err != OK: push_warning("Could not save video settings: %s" % error_string(err))
+
+
+func apply_window_preset(index: int) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var window := get_window()
+	var screen := window.current_screen
+	var preset: Vector2i = VIDEO_WINDOW_PRESETS[clampi(index,0,VIDEO_WINDOW_PRESETS.size()-1)]
+	var size := clamp_window_size(preset,screen)
+	window.mode = Window.MODE_WINDOWED
+	video_pending_mode = VIDEO_MODE_WINDOWED
+	video_mode_selection = VIDEO_MODE_WINDOWED
+	video_pending_size = size
+	window.size = size
+	window.position = centered_window_position(size,screen)
+	video_pending_position = window.position
+	video_size_index = preset_index_for_size(size)
+	call_deferred("sync_playfield_width")
+	save_video_settings()
+
+
+func reset_video_defaults() -> void:
+	if DisplayServer.get_name() == "headless": return
+	video_preferred_fullscreen = VIDEO_MODE_EXCLUSIVE
+	video_pending_mode = VIDEO_MODE_WINDOWED
+	video_mode_selection = VIDEO_MODE_WINDOWED
+	video_pending_size = default_window_size(get_window().current_screen)
+	get_window().mode = Window.MODE_WINDOWED
+	get_window().size = video_pending_size
+	get_window().position = centered_window_position(video_pending_size,get_window().current_screen)
+	video_pending_position = get_window().position
+	video_size_index = preset_index_for_size(video_pending_size)
+	save_video_settings()
+
+
+func update_video_option(direction: int) -> void:
+	match options_menu_selection:
+		5:
+			video_pending_mode = posmod(video_pending_mode+direction,3)
+			video_mode_selection = video_pending_mode
+		6:
+			if video_size_index < 0: video_size_index = nearest_preset_index(video_pending_size)
+			video_size_index = posmod(video_size_index+direction,VIDEO_WINDOW_PRESETS.size())
+			video_pending_size = VIDEO_WINDOW_PRESETS[video_size_index]
+		7:
+			apply_pending_video_settings()
+		8:
+			reset_video_defaults()
+		9:
+			if game_paused: pause_screen = "menu"
+			else: state = "main_menu"
+
+
+func default_window_size(screen: int) -> Vector2i:
+	var usable := DisplayServer.screen_get_usable_rect(screen)
+	var height := maxi(480,roundi(float(usable.size.y)*DEFAULT_WINDOW_HEIGHT_RATIO))
+	var width := roundi(float(height)*float(BASE_W)/float(BASE_H))
+	return clamp_window_size(Vector2i(width,height),screen)
+
+
+func clamp_window_size(size: Vector2i, screen: int) -> Vector2i:
+	var usable := DisplayServer.screen_get_usable_rect(screen)
+	var available := Vector2i(maxi(320,usable.size.x-24),maxi(480,usable.size.y-48))
+	var safe := Vector2i(maxi(320,size.x),maxi(480,size.y))
+	var factor := minf(1.0,minf(float(available.x)/float(safe.x),float(available.y)/float(safe.y)))
+	return Vector2i(maxi(320,roundi(float(safe.x)*factor)),maxi(480,roundi(float(safe.y)*factor)))
+
+
+func centered_window_position(size: Vector2i, screen: int) -> Vector2i:
+	var usable := DisplayServer.screen_get_usable_rect(screen)
+	return usable.position + Vector2i(roundi(float(usable.size.x-size.x)*0.5),roundi(float(usable.size.y-size.y)*0.5))
+
+
+func clamp_window_position(window_position: Vector2i, size: Vector2i, screen: int) -> Vector2i:
+	var usable := DisplayServer.screen_get_usable_rect(screen)
+	var max_x := usable.position.x + maxi(0,usable.size.x-size.x)
+	var max_y := usable.position.y + maxi(0,usable.size.y-size.y)
+	return Vector2i(clampi(window_position.x,usable.position.x,max_x),clampi(window_position.y,usable.position.y,max_y))
+
+
+func preset_index_for_size(size: Vector2i) -> int:
+	for index in range(VIDEO_WINDOW_PRESETS.size()):
+		if VIDEO_WINDOW_PRESETS[index] == size: return index
+	return -1
+
+
+func nearest_preset_index(size: Vector2i) -> int:
+	var best := 0
+	var best_distance := INF
+	for index in range(VIDEO_WINDOW_PRESETS.size()):
+		var preset: Vector2i = VIDEO_WINDOW_PRESETS[index]
+		var distance := absf(float(size.x-preset.x))+absf(float(size.y-preset.y))
+		if distance < best_distance:
+			best = index
+			best_distance = distance
+	return best
+
+
+func apply_display_mode(mode: int) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var window := get_window()
+	video_pending_mode = clampi(mode,VIDEO_MODE_WINDOWED,VIDEO_MODE_EXCLUSIVE)
+	video_mode_selection = video_pending_mode
+	if video_pending_mode == VIDEO_MODE_WINDOWED:
+		window.mode = Window.MODE_WINDOWED
+		window.size = clamp_window_size(video_pending_size,window.current_screen)
+		window.position = clamp_window_position(video_pending_position,window.size,window.current_screen)
+	elif video_pending_mode == VIDEO_MODE_BORDERLESS:
+		window.mode = Window.MODE_FULLSCREEN
+	else:
+		window.mode = Window.MODE_EXCLUSIVE_FULLSCREEN
+		# Drivers/platforms that cannot honor exclusive mode can still provide
+		# a correct fullscreen desktop presentation through Godot's fullscreen mode.
+		if window.mode != Window.MODE_EXCLUSIVE_FULLSCREEN:
+			window.mode = Window.MODE_FULLSCREEN
+	call_deferred("sync_playfield_width")
+	save_video_settings()
+
+
+func apply_pending_video_settings() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var mode := video_pending_mode
+	if mode == VIDEO_MODE_WINDOWED:
+		var window := get_window()
+		window.mode = Window.MODE_WINDOWED
+		video_pending_size = clamp_window_size(video_pending_size,window.current_screen)
+		window.size = video_pending_size
+		window.position = clamp_window_position(video_pending_position,window.size,window.current_screen)
+		video_pending_position = window.position
+		video_size_index = preset_index_for_size(window.size)
+		call_deferred("sync_playfield_width")
+	else:
+		video_preferred_fullscreen = mode
+		apply_display_mode(mode)
+	save_video_settings()
+
+
+func toggle_preferred_fullscreen() -> void:
+	var window := get_window()
+	if window.mode in [Window.MODE_WINDOWED,Window.MODE_MAXIMIZED]:
+		apply_display_mode(video_preferred_fullscreen)
+	else:
+		apply_display_mode(VIDEO_MODE_WINDOWED)
+
+
+func update_window_tracking(delta: float) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var window := get_window()
+	if window.mode in [Window.MODE_WINDOWED,Window.MODE_MAXIMIZED]:
+		var now_size := window.size
+		var now_position := window.position
+		if window.mode == Window.MODE_WINDOWED and (now_size != video_last_observed_size or now_position != video_last_observed_position or window.current_screen != video_last_observed_screen or video_last_observed_mode != window.mode):
+			video_pending_size = clamp_window_size(now_size,window.current_screen)
+			video_pending_position = now_position
+			video_size_index = preset_index_for_size(video_pending_size)
+			video_pending_mode = VIDEO_MODE_WINDOWED
+			video_mode_selection = VIDEO_MODE_WINDOWED
+			video_geometry_dirty = 0.6
+			video_last_observed_size = now_size
+			video_last_observed_position = now_position
+			video_last_observed_screen = window.current_screen
+			video_last_observed_mode = window.mode
+	elif video_last_observed_mode != window.mode:
+		video_last_observed_mode = window.mode
+		video_geometry_dirty = 0.6
+	if video_geometry_dirty > 0.0:
+		video_geometry_dirty = maxf(0.0,video_geometry_dirty-delta)
+		if video_geometry_dirty == 0.0: save_video_settings()
+
+
 func reconcile_campaign_progress(saved_level: int, checkpoint: String, route_value: Variant) -> Dictionary:
+	if checkpoint.begins_with("sr_"):
+		var legacy := reconcile_campaign_progress(51,"playing",route_value)
+		if legacy.is_empty() or saved_level < 72 or saved_level > 100: return {}
+		return {"checkpoint":checkpoint,"level":saved_level,"city_route":legacy["city_route"]}
+	if checkpoint.begins_with("nm_"):
+		var legacy := reconcile_campaign_progress(51,"playing",route_value)
+		if legacy.is_empty() or saved_level < 51 or saved_level > MACEDONIA.LAST: return {}
+		return {"checkpoint":checkpoint,"level":saved_level,"city_route":legacy["city_route"]}
+	if saved_level > BRIMSTONE.LEVEL: return {}
 	if saved_level < 1 or saved_level > MAX_LEVEL:
 		return {}
-	if not checkpoint in ["city_select", "playing", "shop", "pre_boss_shop", "pre_boss", "hq_flight", "hq_dialogue"]:
+	if not checkpoint in ["city_select", "playing", "shop", "pre_boss_shop", "pre_boss", "hq_flight", "hq_dialogue", "brimstone_briefing", "brimstone_complete", "brimstone_trial", "montenegro_travel", "podgorica_intro", "survival_retry_shop"]:
+		return {}
+	if checkpoint in ["podgorica_intro", "survival_retry_shop"] and saved_level != BRIMSTONE.LEVEL:
 		return {}
 	if not typeof(route_value) in [TYPE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY]:
 		return {}
@@ -1472,6 +1572,17 @@ func reconcile_campaign_progress(saved_level: int, checkpoint: String, route_val
 				return {}
 			if slot == 9 and route[slot] != 7:
 				return {}
+	# Expansion checkpoints keep all ten existing city IDs and their original order.
+	if saved_level == BRIMSTONE.LEVEL or checkpoint in ["brimstone_briefing", "brimstone_complete", "brimstone_trial", "montenegro_travel"] or (saved_level == BOSNIA_FINAL_LEVEL and checkpoint in ["shop", "hq_flight", "hq_dialogue"]):
+		if route.size() == 9 and saved_level == BOSNIA_FINAL_LEVEL:
+			route.append(9 if legacy_route else 7)
+		if route.size() != 10:
+			return {}
+		if saved_level == BRIMSTONE.LEVEL and checkpoint in ["playing", "brimstone_complete", "brimstone_trial", "podgorica_intro", "survival_retry_shop"]:
+			return {"checkpoint": checkpoint, "level": saved_level, "city_route": route}
+		if saved_level == BOSNIA_FINAL_LEVEL and checkpoint in ["shop", "hq_flight", "hq_dialogue", "brimstone_briefing", "montenegro_travel"]:
+			return {"checkpoint": "hq_flight" if checkpoint == "shop" else checkpoint, "level": saved_level, "city_route": route}
+		return {}
 	# Old HQ saves sometimes omit Zagreb. The checkpoint proves Croatia was completed.
 	if checkpoint in ["hq_flight", "hq_dialogue"] or (checkpoint == "shop" and saved_level == CROATIA_FINAL_LEVEL):
 		if saved_level != CROATIA_FINAL_LEVEL or not route.size() in [4, 5]:
@@ -1503,9 +1614,12 @@ func reconcile_campaign_progress(saved_level: int, checkpoint: String, route_val
 		if city_count == 5 and saved_level == CROATIA_FINAL_LEVEL:
 			checkpoint = "hq_flight" # An old Croatia map must not bypass HQ either.
 	elif checkpoint == "shop":
-		if not (saved_level == BOSNIA_START_LEVEL and city_count == 5):
-			if city_count == 0 or saved_level != city_count * 5:
-				return {}
+		if saved_level == city_count*5+1 and city_count < 10:
+			checkpoint = "city_select" # Known HQ/next-block Shop bug; no active city.
+		elif saved_level%5 != 0 and city_count == int((saved_level-1)/5.0)+1:
+			checkpoint = "playing" # A selected but unfinished city must be replayed.
+		elif city_count == 0 or saved_level != city_count*5:
+			return {}
 	elif checkpoint in ["pre_boss", "pre_boss_shop"]:
 		if city_count == 0 or saved_level != city_count * 5:
 			return {}
@@ -1526,7 +1640,9 @@ func decode_campaign_save(config: ConfigFile) -> Dictionary:
 		"speed_level": 0, "extra_bullet_level": 0, "ability_level": 1,
 		"arc_lightning_owned": false, "plasma_cannon_active": false,
 		"collected_orb_mask": 0, "campaign_orbs_found_mask": 0,
-		"white_orb_collected": false, "total_kills": 0
+		"white_orb_collected": false, "total_kills": 0,
+		"bosnia_white_orb_secured": false, "brimstone_unlocked": false, "brimstone_active": false, "brimstone_level": 0,
+		"survival_retry_grant_used": false, "brimstone_charge": 0, "brimstone_trial_shop": false
 	}
 	var data: Dictionary = {}
 	for key in defaults:
@@ -1536,7 +1652,7 @@ func decode_campaign_save(config: ConfigFile) -> Dictionary:
 		data[key] = value
 	if data["version"] != CAMPAIGN_SAVE_VERSION or data["lives"] <= 0:
 		return {}
-	var limits := {"damage_level": 6, "rate_level": 4, "speed_level": 4, "extra_bullet_level": EXTRA_BULLET_MAX_LEVEL, "ability_level": 3}
+	var limits := {"damage_level": 6, "rate_level": 4, "speed_level": 4, "extra_bullet_level": EXTRA_BULLET_MAX_LEVEL, "ability_level": 3, "brimstone_charge": 50}
 	for key in limits:
 		if data[key] < (1 if key == "ability_level" else 0) or data[key] > limits[key]:
 			return {}
@@ -1551,14 +1667,60 @@ func decode_campaign_save(config: ConfigFile) -> Dictionary:
 	if progress.is_empty():
 		return {}
 	data.merge(progress, true)
+	if not CITY_PROGRESS.decode(self,config,data): return {}
+	if data["checkpoint"] == "survival_retry_shop" and not data["survival_retry_grant_used"]:
+		return {} # Every retry shop checkpoint already contains its one-time grant.
+	if data["brimstone_trial_shop"] and (data["checkpoint"] != "brimstone_trial" or not data["survival_retry_grant_used"]): return {}
+	if data["brimstone_level"] < 0 or data["brimstone_level"] > 3:
+		return {}
+	# Old completed checkpoints and old weapon unlocks become skill level 1.
+	data["brimstone_unlocked"] = data["brimstone_unlocked"] or data["checkpoint"] == "brimstone_complete"
+	data["brimstone_level"] = maxi(1, data["brimstone_level"]) if data["brimstone_unlocked"] else 0
+	data["brimstone_active"] = false
+	if data["level"] == BRIMSTONE.LEVEL or (data["level"] == BOSNIA_FINAL_LEVEL and data["checkpoint"] in ["hq_flight", "hq_dialogue", "brimstone_briefing", "montenegro_travel"]):
+		data["bosnia_white_orb_secured"] = true
+	if not MAC_FLOW.decode(config,data) or not SR_FLOW.decode(config,data) or not ORB_PROGRESS.decode(config,data): return {}
+	var completed: Variant = config.get_value("campaign","final_campaign_completed",false)
+	if not completed is bool: return {}
+	data["final_campaign_completed"] = completed
+	var submitted: Variant = config.get_value("campaign","final_high_score_submitted",false)
+	if not submitted is bool: return {}
+	data["final_high_score_submitted"] = submitted
+	if (data.checkpoint == "sr_ending") != completed: return {}
 	return data
 
+
+func brimstone_unlock_path() -> String:
+	# Follow isolated campaign profiles used by QA/playtest builds as well.
+	return campaign_save_path().get_base_dir().path_join("brimstone_unlock.cfg")
+
+func load_brimstone_unlock() -> void:
+	var config := ConfigFile.new()
+	if config.load(brimstone_unlock_path()) == OK and config.get_value("unlock", "brimstone", false) == true:
+		brimstone_unlocked = true
+		var saved_level: Variant = config.get_value("unlock", "level", 1)
+		brimstone_level = maxi(brimstone_level, clampi(saved_level, 1, 3) if saved_level is int else 1)
+
+func persist_brimstone_unlock() -> void:
+	if debug_run or debug_session_active() or campaign_loading or not brimstone_unlocked:
+		return
+	var config := ConfigFile.new()
+	if config.load(brimstone_unlock_path()) == OK:
+		var previous_level: Variant = config.get_value("unlock", "level", 1)
+		if config.get_value("unlock", "brimstone", false) == true and previous_level is int:
+			brimstone_level = maxi(brimstone_level, clampi(previous_level, 1, 3))
+	brimstone_level = clampi(brimstone_level, 1, 3)
+	config.set_value("unlock", "level", brimstone_level)
+	config.set_value("unlock", "brimstone", true)
+	if config.save(brimstone_unlock_path()) != OK:
+		push_warning("Could not persist BRIMSTONE unlock")
 
 func campaign_save_path() -> String:
 	return CAMPAIGN_SAVE_FILE
 
 
 func read_campaign_save() -> void:
+	campaign_progress_notice = ""
 	pending_campaign_save.clear()
 	save_available = false
 	var config := ConfigFile.new()
@@ -1569,15 +1731,24 @@ func read_campaign_save() -> void:
 
 
 func save_campaign_checkpoint(checkpoint_state: String) -> void:
+	if in_serbia():
+		checkpoint_state = {"playing":"sr_playing","pre_boss_shop":"sr_shop","pre_boss":"sr_boss"}.get(checkpoint_state,checkpoint_state)
+		if state == "shop" and sr_city_shop: checkpoint_state = "sr_city_shop"
+		if level == SERBIA.RESERVED: checkpoint_state = "sr_ending" if final_campaign_completed else "sr_final"
+	if state == "shop" and in_macedonia() and nm_shop_mode != "": checkpoint_state = "nm_level_shop" if nm_shop_mode == "level" else "nm_city_shop"
+	if in_macedonia():
+		checkpoint_state = {"playing":"nm_playing","pre_boss_shop":"nm_shop","pre_boss":"nm_boss"}.get(checkpoint_state,checkpoint_state)
 	# Checkpoints are written at mission starts, city selection and shops.
 	# DEBUG sessions are never saved or submitted to High Scores.
-	if campaign_loading or debug_run or not checkpoint_state in ["city_select", "playing", "shop", "pre_boss_shop", "pre_boss", "hq_flight", "hq_dialogue"]:
+	if campaign_loading or debug_run or debug_session_active() or (not checkpoint_state in ["sr_final","sr_ending","sr_map","sr_travel","sr_playing","sr_shop","sr_boss","sr_city_shop","sr_reserved"] and not checkpoint_state in ["nm_orb_return","nm_return","nm_hq","nm_map","nm_travel","nm_playing","nm_shop","nm_boss","nm_complete","nm_level_shop","nm_city_shop"] and not checkpoint_state in ["city_select", "playing", "shop", "pre_boss_shop", "pre_boss", "hq_flight", "hq_dialogue", "brimstone_briefing", "brimstone_complete", "brimstone_trial", "montenegro_travel", "podgorica_intro", "survival_retry_shop"]):
 		return
 	var config := ConfigFile.new()
 	config.set_value("campaign", "version", CAMPAIGN_SAVE_VERSION)
 	config.set_value("campaign", "checkpoint", checkpoint_state)
 	config.set_value("campaign", "level", level)
-	config.set_value("campaign", "lives", lives)
+	# Keep zero lives on the Game Over screen; its resumable preparation starts
+	# with the same minimum three lives as the established Podgorica retry.
+	config.set_value("campaign", "lives", maxi(lives, 3) if checkpoint_state in ["survival_retry_shop","brimstone_trial"] or (checkpoint_state in ["nm_playing","sr_playing","sr_final"] and lives <= 0) else lives)
 	config.set_value("campaign", "score", score)
 	config.set_value("campaign", "scrap", scrap)
 	config.set_value("campaign", "damage_level", damage_level)
@@ -1592,6 +1763,23 @@ func save_campaign_checkpoint(checkpoint_state: String) -> void:
 	config.set_value("campaign", "white_orb_collected", white_orb_collected)
 	config.set_value("campaign", "total_kills", total_kills)
 	config.set_value("campaign", "city_route", city_route)
+	config.set_value("campaign","city_blocks_completed",city_blocks_completed)
+	config.set_value("campaign", "bosnia_white_orb_secured", bosnia_white_orb_secured)
+	config.set_value("campaign", "brimstone_unlocked", brimstone_unlocked)
+	config.set_value("campaign", "brimstone_active", false) # Legacy weapon is retired.
+	config.set_value("campaign", "brimstone_level", brimstone_level)
+	config.set_value("campaign", "brimstone_charge", brimstone_charge)
+	config.set_value("campaign", "brimstone_trial_shop", checkpoint_state == "brimstone_trial" and (state == "shop" or lives <= 0))
+	config.set_value("campaign", "survival_retry_grant_used", survival_retry_grant_used)
+	config.set_value("campaign","macedonia_white_orb_secured",macedonia_white_orb_secured)
+	config.set_value("campaign","macedonia_white_orb_delivered",macedonia_white_orb_delivered)
+	config.set_value("campaign","final_campaign_completed",final_campaign_completed)
+	config.set_value("campaign","final_high_score_submitted",final_high_score_submitted)
+	MAC_FLOW.save_fields(self,config)
+	SR_FLOW.save_fields(self,config)
+	if decode_campaign_save(config).is_empty():
+		push_warning("Refused inconsistent campaign checkpoint; existing save preserved: "+checkpoint_state)
+		return
 	var save_result := config.save(campaign_save_path())
 	if save_result != OK:
 		push_warning("Could not save campaign checkpoint: %d" % save_result)
@@ -1600,6 +1788,7 @@ func save_campaign_checkpoint(checkpoint_state: String) -> void:
 
 
 func erase_campaign_save() -> void:
+	if debug_run or debug_session_active(): return
 	if FileAccess.file_exists(campaign_save_path()):
 		var error := DirAccess.remove_absolute(ProjectSettings.globalize_path(campaign_save_path()))
 		if error != OK:
@@ -1624,6 +1813,20 @@ func continue_campaign() -> void:
 	ability_level = clampi(int(data["ability_level"]), 1, 3)
 	arc_lightning_owned = bool(data.get("arc_lightning_owned", false))
 	plasma_cannon_active = bool(data.get("plasma_cannon_active", false))
+	brimstone_unlocked = bool(data.get("brimstone_unlocked", false))
+	brimstone_level = int(data.get("brimstone_level", 0))
+	brimstone_charge = int(data.get("brimstone_charge",0))
+	macedonia_white_orb_secured = bool(data.get("macedonia_white_orb_secured",false))
+	macedonia_white_orb_delivered = bool(data.get("macedonia_white_orb_delivered",false))
+	final_campaign_completed = bool(data.get("final_campaign_completed",false))
+	final_high_score_submitted = bool(data.get("final_high_score_submitted",false))
+	finale.clear()
+	MAC_FLOW.load_fields(self,data)
+	SR_FLOW.load_fields(self,data)
+	survival_retry_grant_used = bool(data.get("survival_retry_grant_used", false))
+	load_brimstone_unlock()
+	reset_brimstone_skill()
+	bosnia_white_orb_secured = bool(data.get("bosnia_white_orb_secured", false))
 	arc_lightning_cooldown = 0.0
 	arc_lightning_effects.clear()
 	collected_orb_mask = int(data["collected_orb_mask"])
@@ -1633,6 +1836,8 @@ func continue_campaign() -> void:
 	city_route.clear()
 	for city_index in data["city_route"]:
 		city_route.append(int(city_index))
+	city_blocks_completed = int(data.city_blocks_completed)
+	city_boss_defeated_level = 0
 	debug_run = false
 	game_paused = false
 	ship_status_open = false
@@ -1649,9 +1854,15 @@ func continue_campaign() -> void:
 	radial_bullets.clear()
 	boss.clear()
 	boss_active = false
-	player_x = W * 0.5
+	reset_player_spawn_position()
 	var checkpoint := String(data["checkpoint"])
-	if checkpoint == "pre_boss_shop":
+	if checkpoint.begins_with("sr_"):
+		SR_FLOW.restore(self,checkpoint)
+	elif checkpoint.begins_with("nm_"):
+		MAC_FLOW.restore(self,checkpoint,data)
+	elif checkpoint == "survival_retry_shop":
+		open_survival_retry_shop()
+	elif checkpoint == "pre_boss_shop":
 		open_pre_boss_shop()
 	elif checkpoint == "pre_boss":
 		start_level(true)
@@ -1661,6 +1872,21 @@ func continue_campaign() -> void:
 		state = "hq_dialogue"
 		hq_dialogue_index = 0
 		hq_elapsed = 0.0
+	elif checkpoint in ["brimstone_briefing", "montenegro_travel"]:
+		begin_montenegro_travel(true)
+	elif checkpoint == "podgorica_intro":
+		begin_podgorica_intro(true)
+	elif checkpoint == "brimstone_trial":
+		if data["brimstone_trial_shop"]: brimstone_charge = 0
+		start_level(false,false,true)
+		# Legacy failed-trial saves now rejoin the normal zero-progress retry Shop.
+		if not data["brimstone_trial_shop"]: COMBAT_PROGRESS.begin_trial(self)
+	elif checkpoint == "brimstone_complete":
+		state = "brimstone_complete"
+		brimstone_completion_time = 0.0
+		level_time = BRIMSTONE.DURATION
+		survival_complete = true
+		reset_brimstone_skill()
 	elif checkpoint == "shop":
 		# Legacy save from releases where the shop was AFTER the guardian.
 		state = "shop"
@@ -1669,19 +1895,13 @@ func continue_campaign() -> void:
 		show_city_map()
 	else:
 		# A saved in-progress level restarts at its beginning, never mid-wave.
-		start_level()
+		enter_level()
 	campaign_loading = false
 	queue_redraw()
 
 
 func city_selectable(city_index: int) -> bool:
-	if city_index < 0 or city_index >= CITY_NAMES.size() or city_route.has(city_index):
-		return false
-	if city_route.size() < 5:
-		return city_index < 5 and (city_index != 4 or city_route.size() == 4)
-	# The second region unlocks only after Zagreb's guardian was defeated.
-	var capital_index := 9 if city_route.has(7) else 7
-	return city_index >= 5 and (city_index != capital_index or city_route.size() == 9)
+	return CITY_PROGRESS.selectable(self,city_index)
 
 
 func show_mission_briefing(city_index: int) -> void:
@@ -1706,6 +1926,13 @@ func start_city_flight(city_index: int) -> void:
 
 
 func show_city_map() -> void:
+	if not CITY_PROGRESS.map_ready(self):
+		campaign_progress_notice = "City selection requires the active city's miniboss victory."
+		return
+	level = city_blocks_completed*5+1
+	waves_spawned = 0
+	level_time = 0
+	pre_boss_shop = false
 	state = "city_select"
 	for city_index in range(CITY_NAMES.size()):
 		if city_selectable(city_index):
@@ -1715,6 +1942,39 @@ func show_city_map() -> void:
 	queue_redraw()
 
 
+func begin_story_intro(replay: bool = false) -> void:
+	if is_instance_valid(story_intro_view): return
+	story_intro_replay = replay
+	state = "cinematic_intro"
+	story_intro_layer = CanvasLayer.new()
+	story_intro_layer.layer = 90
+	add_child(story_intro_layer)
+	story_intro_view = STORY_INTRO.instantiate()
+	story_intro_view.music_enabled = music_enabled
+	story_intro_view.music_volume = music_volume
+	story_intro_view.sfx_volume = sfx_volume
+	story_intro_view.finished.connect(_on_story_intro_finished)
+	story_intro_layer.add_child(story_intro_view)
+	# Track F even on the menu: synthetic/early OS input may precede Input polling.
+	story_intro_view.skip_armed = not story_intro_f_down and not Input.is_physical_key_pressed(KEY_F) and not Input.is_key_pressed(KEY_F)
+	update_retro_music()
+	queue_redraw()
+
+func _on_story_intro_finished(_skipped: bool) -> void:
+	if state != "cinematic_intro" or not is_instance_valid(story_intro_view): return
+	story_intro_f_guard = story_intro_f_down or Input.is_physical_key_pressed(KEY_F) or Input.is_key_pressed(KEY_F)
+	story_intro_view.stop_audio()
+	story_intro_layer.queue_free()
+	story_intro_view = null
+	story_intro_layer = null
+	if story_intro_replay:
+		# No campaign reset, persistence, or Continue decoding on replay.
+		state = "main_menu"
+	else:
+		start_new_campaign()
+	update_retro_music()
+	queue_redraw()
+
 func request_new_campaign() -> void:
 	# Recheck the file at activation time, including invalid/unreadable saves.
 	# Cancel only changes the menu state; it never writes or deletes progress.
@@ -1722,10 +1982,30 @@ func request_new_campaign() -> void:
 	if FileAccess.file_exists(campaign_save_path()):
 		state = "menu_confirm_new"
 	else:
-		start_new_campaign()
+		begin_story_intro()
 
 
 func start_new_campaign() -> void:
+	city_blocks_completed = 0
+	city_boss_defeated_level = 0
+	campaign_progress_notice = ""
+	brimstone_charge = 0
+	brimstone_trial_pending = false
+	brimstone_trial_stage = 0
+	MAC_FLOW.reset(self)
+	SR_FLOW.reset(self)
+	scenery_time = 0.0
+	scenery_profile = Vector2i(-1,0)
+	scenery_previous = Vector2i(-1,0)
+	scenery_blend = 1.0
+	survival_retry_grant_used = false
+	persist_brimstone_unlock()
+	brimstone_unlocked = false
+	brimstone_level = 0
+	reset_brimstone_skill()
+	survival_complete = false
+	brimstone_impacts.clear()
+	load_brimstone_unlock()
 	# The fresh city-map checkpoint replaces the old campaign only after confirmation.
 	# Do not delete the previous file before attempting to write its replacement.
 	campaign_loading = false
@@ -1746,6 +2026,11 @@ func start_new_campaign() -> void:
 	victory_show_scores = false
 	white_orb_collected = false
 	bosnia_white_orb_secured = false
+	macedonia_white_orb_secured = false
+	macedonia_white_orb_delivered = false
+	final_campaign_completed = false
+	final_high_score_submitted = false
+	finale.clear()
 	final_dialogue_stage = 0
 	final_dialogue_time = 0.0
 	drops.clear()
@@ -1762,6 +2047,7 @@ func start_new_campaign() -> void:
 	boss.clear()
 	boss_active = false
 	level = 1
+	reset_player_spawn_position()
 	damage_level = 0
 	rate_level = 0
 	speed_level = 0
@@ -1841,6 +2127,9 @@ func cycle_city(direction: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if SR_FLOW.mouse_input(self,event) or MAC_FLOW.mouse_input(self,event):
+		if is_inside_tree(): get_viewport().set_input_as_handled()
+		return
 	if state != "city_select" or debug_level_menu or debug_weapon_menu:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1851,7 +2140,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				break
 
 
-func draw_balkan_relief() -> void:
+func draw_balkan_relief(show_labels: bool = true, hq_labels: bool = true, marker_zoom: float = 1.0) -> void:
+	GEOGRAPHY.draw_map(self,show_labels)
+	if GEOGRAPHY.has_hq_position():
+		GEOGRAPHY.draw_hq_marker(self,marker_zoom,show_labels and hq_labels)
+
+
+func draw_legacy_hq_relief(show_labels: bool = true) -> void:
 	# Original illustrative relief, not precision elevation or administrative GIS.
 	draw_rect(Rect2(0, 0, W, H), Color(0.026, 0.09, 0.17))
 	for wave in range(17):
@@ -1883,9 +2178,10 @@ func draw_balkan_relief() -> void:
 	for island in [Vector2(210, 404), Vector2(222, 474), Vector2(246, 533), Vector2(259, 578)]:
 		draw_circle(island, 7.0, Color(0.60, 0.61, 0.42))
 	draw_polyline(PackedVector2Array([Vector2(316, 314), Vector2(398, 335), Vector2(493, 371), Vector2(574, 386)]), Color(0.31, 0.68, 0.84), 2.5, true)
-	text_at("ADRIATIC SEA", 42, 628, 18, Color(0.52, 0.76, 0.9))
-	text_at("DINARIC ALPS", 400, 540, 17, Color(0.95, 0.87, 0.67))
-	text_at("BALKAN PENINSULA", 422, 754, 17, Color(0.9, 0.94, 0.83))
+	if show_labels:
+		text_at("ADRIATIC SEA", 42, 628, 18, Color(0.52, 0.76, 0.9))
+		text_at("DINARIC ALPS", 400, 540, 17, Color(0.95, 0.87, 0.67))
+		text_at("BALKAN PENINSULA", 422, 754, 17, Color(0.9, 0.94, 0.83))
 	if city_route.is_empty():
 		draw_circle(CAMPAIGN_BASE, 9.0, Color(0.43, 1.0, 0.68))
 		text_at("INLAND AIRBASE", 505, 635, 14, Color(0.63, 1.0, 0.78))
@@ -1899,10 +2195,9 @@ func draw_city_map() -> void:
 	draw_rect(Rect2(18, 27, 684, 145), Color(0.025, 0.065, 0.14, 0.94))
 	text_at("ADRIATIC UPRISING", 127, 77, 35, Color(0.95, 0.97, 1.0))
 	text_at("BOSNIA & HERZEGOVINA - LIBERATION" if city_route.size() >= 5 else "SELECT THE NEXT CITY TO LIBERATE", 92, 118, 22, Color(0.65, 0.95, 1.0))
-	text_at("LIBERATED: %d/5" % (city_route.size() - 5 if city_route.size() >= 5 else city_route.size()), 277, 153, 17, Color(0.9, 0.82, 0.56))
-	# Do not plot Zagreb's Croatia-map coordinates on the Bosnia map:
-	# the two reliefs have different local coordinate systems.
-	if not city_route.is_empty() and (city_route.size() < 5 or city_route[city_route.size() - 1] >= 5):
+	text_at("LIBERATED: %d/5" % (city_blocks_completed-5 if city_blocks_completed >= 5 else city_blocks_completed), 277, 153, 17, Color(0.9, 0.82, 0.56))
+	# Both regions now share one projection; cross-border routes stay aligned.
+	if not city_route.is_empty():
 		var origin_city: Vector2 = CITY_POINTS[city_route[city_route.size() - 1]]
 		draw_arc(origin_city, 19.0, 0.0, TAU, 28, Color(0.41, 0.94, 1.0), 2.0)
 		text_at("LAST POSITION", origin_city.x + 22.0, origin_city.y + 29.0, 13, Color(0.60, 0.93, 1.0))
@@ -1913,18 +2208,18 @@ func draw_city_map() -> void:
 		if city_route.size() >= 5 and city_index < 5:
 			continue
 		# Both regional capitals are locked until four local cities are free.
-		if city_index == 4 and city_route.size() < 4:
-			continue
-		if city_index == (9 if city_route.has(7) else 7) and city_route.size() < 9:
-			continue
 		var point: Vector2 = CITY_POINTS[city_index]
-		var finished := city_route.has(city_index)
+		var finished := city_route.slice(0,city_blocks_completed).has(city_index)
+		var locked := (city_index == 4 and city_blocks_completed < 4) or (city_index == 7 and city_blocks_completed >= 5 and city_blocks_completed < 9)
 		var chosen := city_selectable(city_index) and selected_city == city_index
-		var tint := Color(0.38, 1.0, 0.61) if finished else Color(1.0, 0.83, 0.32)
+		var tint := Color(.38,.46,.56) if locked else (Color(0.38, 1.0, 0.61) if finished else Color(1.0, 0.83, 0.32))
 		draw_circle(point, 11.0, tint)
 		draw_arc(point, 21.0 if chosen else 15.0, 0.0, TAU, 28, Color(0.44, 0.91, 1.0) if chosen else tint, 3.0)
-		var label_offset := Vector2(-95, -20) if city_index == 1 or city_index == 6 else Vector2(18, -13)
-		text_at(String(CITY_NAMES[city_index]) + (" [FREE]" if finished else ""), point.x + label_offset.x, point.y + label_offset.y, 17, tint)
+		var label_offset: Vector2 = [Vector2(-92,-15),Vector2(-100,-15),Vector2(-80,25),Vector2(18,-13),Vector2(-30,-24),Vector2(-93,0),Vector2(-80,22),Vector2(18,18),Vector2(-125,-16),Vector2(18,-13)][city_index]
+		var label := String(CITY_NAMES[city_index]) + (" [LOCKED]" if locked else (" [FREE]" if finished else ""))
+		if label_offset.x <= -60:
+			label_offset.x = maxf(20.0-point.x,-18.0-font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x)
+		text_at(label,point.x+label_offset.x,point.y+label_offset.y,17,tint)
 	if city_route.size() == 4 or city_route.size() == 9:
 		draw_rect(Rect2(64, 777, 592, 66), Color(0.20, 0.08, 0.20, 0.94))
 		text_at("TIME TO FREE THE ZONE", 134, 819, 31, Color(1.0, 0.80, 0.41))
@@ -1934,30 +2229,7 @@ func draw_city_map() -> void:
 
 
 func draw_mostar_background() -> void:
-	# Mostar: turquoise Neretva, pale limestone houses and the Old Bridge.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.075, 0.19, 0.22))
-	draw_rect(Rect2(245.0, 0.0, 230.0, H), Color(0.055, 0.37, 0.43))
-	for i in range(11):
-		var stream_y: float = fposmod(float(i) * 105.0 + bg_scroll_mid, 1155.0) - 105.0
-		draw_line(Vector2(282.0, stream_y), Vector2(430.0, stream_y + 15.0), Color(0.43, 0.83, 0.82, 0.28), 2.0, true)
-	for side in range(2):
-		var town_x: float = 20.0 if side == 0 else 490.0
-		draw_rect(Rect2(town_x, 0.0, 205.0, H), Color(0.42, 0.42, 0.34))
-		for i in range(5):
-			var building_y: float = fposmod(float(i) * 235.0 + bg_scroll_far, 1175.0) - 190.0
-			if building_y > H or building_y < -195.0:
-				continue
-			draw_rect(Rect2(town_x + 18.0, building_y + 14.0, 150.0, 118.0), Color(0.71, 0.66, 0.53))
-			draw_rect(Rect2(town_x + 26.0, building_y + 22.0, 132.0, 96.0), Color(0.64, 0.32, 0.24))
-			for window in range(3):
-				draw_rect(Rect2(town_x + 36.0 + float(window) * 37.0, building_y + 45.0, 17.0, 19.0), Color(0.16, 0.22, 0.26))
-	for i in range(3):
-		var bridge_y: float = fposmod(float(i) * 520.0 + bg_scroll_near, 1560.0) - 250.0
-		if bridge_y < -95.0 or bridge_y > H + 95.0:
-			continue
-		draw_line(Vector2(212.0, bridge_y + 5.0), Vector2(508.0, bridge_y + 5.0), Color(0.16, 0.23, 0.25, 0.35), 25.0)
-		draw_arc(Vector2(360.0, bridge_y + 73.0), 151.0, PI * 1.1, PI * 1.9, 32, Color(0.82, 0.79, 0.67), 17.0, true)
-		draw_line(Vector2(208.0, bridge_y - 14.0), Vector2(512.0, bridge_y - 14.0), Color(0.91, 0.88, 0.74), 7.0, true)
+	BOSNIA_ART.background(self,"MOSTAR")
 
 
 func update_neum_background(delta: float) -> void:
@@ -1967,48 +2239,7 @@ func update_neum_background(delta: float) -> void:
 
 
 func draw_neum_background() -> void:
-	# Neum: sheltered Adriatic bay, limestone coast, red-roofed hotels and piers.
-	# All decoration is procedural, non-colliding and scrolls with independent layers.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.025, 0.19, 0.28))
-	for stripe in range(NEUM_WATER_COUNT):
-		var sy: float = fposmod(float(stripe) * NEUM_WATER_SPACING + neum_water_scroll, NEUM_WATER_PERIOD) - 110.0
-		draw_rect(Rect2(0.0, sy, W, 33.0), Color(0.08, 0.39, 0.44, 0.18))
-		draw_line(Vector2(240.0, sy + 21.0), Vector2(488.0, sy + 25.0), Color(0.52, 0.89, 0.88, 0.23), 2.0, true)
-	# Waterfront tile period equals the drawing pattern period: no visible snap.
-	for tile in range(NEUM_COAST_COUNT):
-		var sy: float = fposmod(float(tile) * NEUM_COAST_SPACING + neum_coast_scroll, NEUM_COAST_PERIOD) - 260.0
-		if sy > H + 40.0 or sy + 245.0 < -40.0:
-			continue
-		var on_left: bool = tile % 2 == 0
-		var shore_x: float = 0.0 if on_left else 555.0
-		var beach_edge: float = 171.0 if on_left else 549.0
-		draw_rect(Rect2(shore_x, sy, 165.0, 245.0), Color(0.29, 0.38, 0.29))
-		draw_rect(Rect2(shore_x, sy + 9.0, 165.0, 220.0), Color(0.58, 0.56, 0.43))
-		draw_line(Vector2(beach_edge, sy + 5.0), Vector2(beach_edge, sy + 229.0), Color(0.90, 0.82, 0.63), 12.0, true)
-		for house in range(2):
-			var hx: float = shore_x + 22.0 + float(house) * 65.0
-			var hy: float = sy + 28.0 + float(house) * 91.0
-			draw_rect(Rect2(hx + 4.0, hy + 7.0, 55.0, 73.0), Color(0.05, 0.12, 0.13, 0.33))
-			draw_rect(Rect2(hx, hy, 55.0, 73.0), Color(0.81, 0.78, 0.66))
-			draw_rect(Rect2(hx - 5.0, hy - 5.0, 65.0, 19.0), Color(0.63, 0.30, 0.23))
-			for window in range(2):
-				draw_rect(Rect2(hx + 10.0 + float(window) * 24.0, hy + 28.0, 12.0, 19.0), Color(0.19, 0.38, 0.47))
-		var pier_origin: float = 164.0 if on_left else 456.0
-		draw_rect(Rect2(pier_origin, sy + 168.0, 100.0, 15.0), Color(0.69, 0.65, 0.56))
-		draw_line(Vector2(pier_origin, sy + 169.0), Vector2(pier_origin + 100.0, sy + 169.0), Color(0.94, 0.89, 0.72), 3.0, true)
-	# Boat wakes pass by slowly without gameplay collisions.
-	for boat in range(NEUM_BOAT_COUNT):
-		var by: float = fposmod(float(boat) * NEUM_BOAT_SPACING + neum_boat_scroll, NEUM_BOAT_PERIOD) - 260.0
-		if by < -55.0 or by > H + 55.0:
-			continue
-		var bx: float = 315.0 if boat % 2 == 0 else 427.0
-		# Reuse local hull geometry instead of allocating a new polygon for every boat.
-		draw_set_transform(Vector2(bx, by))
-		draw_colored_polygon(neum_boat_polygon, Color(0.92, 0.93, 0.86))
-		draw_line(Vector2(-15.0, 27.0), Vector2(-23.0, 53.0), Color(0.67, 0.96, 1.0, 0.35), 2.0, true)
-		draw_line(Vector2(15.0, 27.0), Vector2(23.0, 53.0), Color(0.67, 0.96, 1.0, 0.35), 2.0, true)
-	# Subsequent gameplay drawing must retain its original canvas coordinates.
-	draw_set_transform(Vector2.ZERO)
+	BOSNIA_ART.background(self,"NEUM")
 
 
 # Banja Luka independent repeating visual layers.
@@ -2035,46 +2266,7 @@ func update_tuzla_background(delta: float) -> void:
 
 
 func draw_tuzla_background() -> void:
-	# Tuzla: turquoise Pannonian salt lakes, pale salt banks, colorful old-town
-	# buildings and industrial chimneys. Everything is decorative only.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.055, 0.12, 0.16))
-	# Distant industry first, then the lakes and near old-town foreground.
-	for tile in range(TUZLA_TILE_COUNT):
-		var industrial_y: float = fposmod(float(tile) * TUZLA_TILE_SPACING + tuzla_industry_scroll, TUZLA_TILE_PERIOD) - TUZLA_TILE_SPACING
-		for side in range(2):
-			var industrial_x: float = 18.0 if side == 0 else W - 114.0
-			draw_rect(Rect2(industrial_x, industrial_y + 82.0, 100.0, 65.0), Color(0.16, 0.20, 0.24))
-			draw_rect(Rect2(industrial_x + 16.0, industrial_y + 18.0, 18.0, 77.0), Color(0.31, 0.27, 0.26))
-			draw_rect(Rect2(industrial_x + 64.0, industrial_y + 42.0, 15.0, 56.0), Color(0.31, 0.27, 0.26))
-			draw_rect(Rect2(industrial_x + 17.0, industrial_y + 18.0, 16.0, 6.0), Color(0.61, 0.48, 0.42))
-	# Turquoise lake corridor, with off-white salt beaches and repeating highlights.
-	draw_rect(Rect2(223.0, 0.0, 272.0, H), Color(0.09, 0.38, 0.42))
-	draw_rect(Rect2(219.0, 0.0, 12.0, H), Color(0.69, 0.72, 0.61))
-	draw_rect(Rect2(488.0, 0.0, 13.0, H), Color(0.69, 0.72, 0.61))
-	for tile in range(TUZLA_TILE_COUNT):
-		var lake_y: float = fposmod(float(tile) * TUZLA_TILE_SPACING + tuzla_lake_scroll, TUZLA_TILE_PERIOD) - TUZLA_TILE_SPACING
-		draw_line(Vector2(265.0, lake_y + 65.0), Vector2(450.0, lake_y + 52.0), Color(0.52, 0.88, 0.82, 0.28), 3.0, true)
-		draw_line(Vector2(275.0, lake_y + 181.0), Vector2(470.0, lake_y + 190.0), Color(0.67, 0.95, 0.87, 0.24), 2.0, true)
-		# A slim pale promenade across the water.
-		draw_rect(Rect2(226.0, lake_y + 250.0, 266.0, 19.0), Color(0.57, 0.59, 0.54))
-		draw_rect(Rect2(226.0, lake_y + 244.0, 266.0, 7.0), Color(0.77, 0.76, 0.67))
-	# Old Tuzla: warm plaster facades, tiled roofs and narrow street blocks.
-	for side in range(2):
-		var block_x: float = 0.0 if side == 0 else W - 218.0
-		for tile in range(TUZLA_TILE_COUNT):
-			var town_y: float = fposmod(float(tile) * TUZLA_TILE_SPACING + tuzla_town_scroll, TUZLA_TILE_PERIOD) - TUZLA_TILE_SPACING
-			for building in range(2):
-				var bx: float = block_x + 13.0 + float(building) * 100.0
-				var by: float = town_y + 24.0 + float(building) * 116.0
-				var wall_color: Color = Color(0.53, 0.42, 0.34) if building == 0 else Color(0.49, 0.51, 0.48)
-				draw_rect(Rect2(bx, by, 86.0, 105.0), wall_color)
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(bx - 3.0, by + 8.0),
-					Vector2(bx + 43.0, by - 14.0),
-					Vector2(bx + 89.0, by + 8.0)
-				]), Color(0.48, 0.24, 0.22))
-				draw_rect(Rect2(bx + 15.0, by + 42.0, 19.0, 26.0), Color(0.14, 0.23, 0.27))
-				draw_rect(Rect2(bx + 52.0, by + 42.0, 19.0, 26.0), Color(0.14, 0.23, 0.27))
+	BOSNIA_ART.background(self,"TUZLA")
 
 
 func update_banja_luka_background(delta: float) -> void:
@@ -2084,36 +2276,7 @@ func update_banja_luka_background(delta: float) -> void:
 
 
 func draw_banja_luka_background() -> void:
-	# Vrbas river, Kastel-inspired ramparts and thick riverside woodland.
-	# Decoration is non-colliding; the center remains dark for bullet readability.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.035, 0.12, 0.12))
-	draw_rect(Rect2(270.0, 0.0, 185.0, H), Color(0.045, 0.24, 0.23))
-	draw_rect(Rect2(257.0, 0.0, 13.0, H), Color(0.23, 0.30, 0.22))
-	draw_rect(Rect2(455.0, 0.0, 13.0, H), Color(0.23, 0.30, 0.22))
-	for tile in range(BANJA_TILE_COUNT):
-		var river_y: float = fposmod(float(tile) * BANJA_TILE_SPACING + banja_river_scroll, BANJA_TILE_PERIOD) - BANJA_TILE_SPACING
-		draw_line(Vector2(295.0, river_y + 42.0), Vector2(425.0, river_y + 61.0), Color(0.26, 0.67, 0.55, 0.25), 3.0, true)
-		draw_line(Vector2(310.0, river_y + 168.0), Vector2(438.0, river_y + 153.0), Color(0.34, 0.72, 0.63, 0.22), 2.0, true)
-		# Repeating stone bridge deck and railings.
-		draw_rect(Rect2(246.0, river_y + 244.0, 229.0, 28.0), Color(0.24, 0.29, 0.26))
-		draw_rect(Rect2(246.0, river_y + 239.0, 229.0, 9.0), Color(0.58, 0.61, 0.53))
-		draw_rect(Rect2(246.0, river_y + 268.0, 229.0, 5.0), Color(0.61, 0.62, 0.54))
-	for side in range(2):
-		var bank_x: float = 0.0 if side == 0 else 480.0
-		draw_rect(Rect2(bank_x, 0.0, 239.0, H), Color(0.075, 0.18, 0.12))
-		for tile in range(BANJA_TILE_COUNT):
-			var tree_y: float = fposmod(float(tile) * BANJA_TILE_SPACING + banja_trees_scroll, BANJA_TILE_PERIOD) - BANJA_TILE_SPACING
-			for tree in range(3):
-				var tx: float = bank_x + 35.0 + float(tree) * 75.0
-				var ty: float = tree_y + 30.0 + float(tree) * 69.0
-				draw_circle(Vector2(tx, ty), 32.0, Color(0.08, 0.28, 0.18))
-				draw_circle(Vector2(tx - 8.0, ty - 8.0), 19.0, Color(0.12, 0.37, 0.20))
-			# Kastel-inspired battlements glide slowly under foreground trees.
-			var fort_y: float = fposmod(float(tile) * BANJA_TILE_SPACING + banja_fort_scroll, BANJA_TILE_PERIOD) - BANJA_TILE_SPACING
-			draw_rect(Rect2(bank_x + 30.0, fort_y + 185.0, 172.0, 76.0), Color(0.40, 0.39, 0.30))
-			for tower in range(4):
-				draw_rect(Rect2(bank_x + 34.0 + float(tower) * 43.0, fort_y + 171.0, 27.0, 23.0), Color(0.49, 0.46, 0.35))
-			draw_rect(Rect2(bank_x + 86.0, fort_y + 218.0, 56.0, 43.0), Color(0.12, 0.17, 0.14))
+	BOSNIA_ART.background(self,"BANJA LUKA")
 
 
 func update_sarajevo_background(delta: float) -> void:
@@ -2123,41 +2286,7 @@ func update_sarajevo_background(delta: float) -> void:
 
 
 func draw_sarajevo_background() -> void:
-	# Sarajevo: valley rooftops, Miljacka, stone bridges and tram corridor.
-	# The middle combat lane stays subdued for projectile readability.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.075, 0.13, 0.18))
-	draw_rect(Rect2(275.0, 0.0, 169.0, H), Color(0.085, 0.25, 0.30))
-	for tile in range(SARAJEVO_TILE_COUNT):
-		var river_y: float = fposmod(float(tile) * SARAJEVO_TILE_SPACING + sarajevo_river_scroll, SARAJEVO_TILE_PERIOD) - SARAJEVO_TILE_SPACING
-		draw_line(Vector2(300.0, river_y + 44.0), Vector2(410.0, river_y + 56.0), Color(0.35, 0.67, 0.73, 0.26), 2.0, true)
-		draw_line(Vector2(300.0, river_y + 154.0), Vector2(420.0, river_y + 147.0), Color(0.36, 0.70, 0.75, 0.24), 2.0, true)
-		# Pale limestone bridge with darker underside, repeated seamlessly.
-		draw_rect(Rect2(258.0, river_y + 195.0, 205.0, 21.0), Color(0.38, 0.40, 0.40))
-		draw_rect(Rect2(258.0, river_y + 187.0, 205.0, 17.0), Color(0.70, 0.67, 0.58))
-	for side in range(2):
-		var left: bool = side == 0
-		var x_base: float = 0.0 if left else 476.0
-		draw_rect(Rect2(x_base, 0.0, 244.0, H), Color(0.20, 0.23, 0.25))
-		for tile in range(SARAJEVO_TILE_COUNT):
-			var street_y: float = fposmod(float(tile) * SARAJEVO_TILE_SPACING + sarajevo_roof_scroll, SARAJEVO_TILE_PERIOD) - SARAJEVO_TILE_SPACING
-			for house in range(2):
-				var hx: float = x_base + 16.0 + float(house) * 105.0
-				var hy: float = street_y + 19.0 + float(house) * 105.0
-				draw_rect(Rect2(hx + 5.0, hy + 9.0, 91.0, 100.0), Color(0.03, 0.06, 0.09, 0.36))
-				draw_rect(Rect2(hx, hy, 91.0, 99.0), Color(0.51, 0.48, 0.43))
-				draw_colored_polygon(PackedVector2Array([Vector2(hx-5.0, hy+10.0), Vector2(hx+45.0, hy-16.0), Vector2(hx+97.0, hy+10.0)]), Color(0.55, 0.27, 0.23))
-				for window in range(2):
-					draw_rect(Rect2(hx + 15.0 + float(window) * 39.0, hy + 39.0, 18.0, 23.0), Color(0.14, 0.25, 0.31))
-	# West-side tramway with regular rail ties and subdued yellow tram car.
-	draw_line(Vector2(242.0, 0.0), Vector2(242.0, H), Color(0.55, 0.55, 0.54), 2.0)
-	draw_line(Vector2(260.0, 0.0), Vector2(260.0, H), Color(0.55, 0.55, 0.54), 2.0)
-	for tile in range(SARAJEVO_TILE_COUNT):
-		var tram_y: float = fposmod(float(tile) * SARAJEVO_TILE_SPACING + sarajevo_tram_scroll, SARAJEVO_TILE_PERIOD) - SARAJEVO_TILE_SPACING
-		for tie in range(4):
-			draw_line(Vector2(239.0, tram_y + float(tie) * 62.0), Vector2(263.0, tram_y + float(tie) * 62.0), Color(0.38, 0.40, 0.40), 3.0)
-		if tile % 3 == 0:
-			draw_rect(Rect2(236.0, tram_y + 40.0, 30.0, 91.0), Color(0.72, 0.57, 0.20))
-			draw_rect(Rect2(240.0, tram_y + 56.0, 22.0, 43.0), Color(0.17, 0.30, 0.36))
+	BOSNIA_ART.background(self,"SARAJEVO")
 
 
 func draw_bosnia_stage_background() -> void:
@@ -2170,24 +2299,12 @@ func draw_bosnia_stage_background() -> void:
 		var y: float = fposmod(float(i)*175.0 + bg_scroll_mid, 1225.0) - 185.0
 		var points := PackedVector2Array([Vector2(0,y+60),Vector2(160,y-8),Vector2(330,y+40),Vector2(510,y-15),Vector2(720,y+65)])
 		draw_polyline(points, Color(0.19,0.38,0.31,0.51), 18, true)
-	var river_x: float = 355.0 + sin(level_time*0.23)*48.0
+	var river_x: float = 355.0 + sin(scenery_time*0.23)*48.0
 	draw_line(Vector2(river_x,0), Vector2(river_x+65,H),Color(0.18,0.53,0.63,0.23),85,true)
 
 
 func draw_bosnia_relief() -> void:
-	# Original stylized Bosnia region map, not a precise geographic outline.
-	draw_rect(Rect2(0, 0, W, H), Color(0.025, 0.09, 0.15))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(158, 260), Vector2(358, 210), Vector2(553, 291),
-		Vector2(600, 429), Vector2(556, 653), Vector2(401, 754),
-		Vector2(243, 710), Vector2(120, 493)]), Color(0.20, 0.37, 0.30))
-	for ridge in range(9):
-		var y: float = 290.0 + float(ridge) * 54.0
-		draw_line(Vector2(175.0, y), Vector2(553.0, y - 47.0), Color(0.49, 0.67, 0.55, 0.20), 2.0)
-	draw_polyline(PackedVector2Array([
-		Vector2(312, 280), Vector2(355, 380), Vector2(403, 454),
-		Vector2(389, 590), Vector2(292, 721)]), Color(0.30, 0.77, 0.97, 0.75), 7.0, true)
-	text_at("BOSNIA & HERZEGOVINA", 164, 222, 23, Color(0.80, 0.94, 1.0))
+	draw_balkan_relief()
 
 
 func draw_mission_briefing() -> void:
@@ -2214,9 +2331,9 @@ func draw_mission_briefing() -> void:
 		descriptions.append_array([
 			["SUN BRIDGE", "Atlantean Lancers have crossed the river.", "Intercept the first assault over Mostar.", "Defeat the guardian to liberate the city."],
 			["COASTAL GATE", "Coral Colossi block the southern route.", "Break through the armored formations.", "Secure the Neum harbor."],
-			["LOST ORACLE", "The Siren cult gathers above Sarajevo.", "Avoid their energy volleys.", "Disrupt the Atlantean command."],
+			["DROWNED KING", "The final regional guardian awaits in Sarajevo.", "His army holds the last stronghold.", "Defeat the King and free Bosnia."],
 			["RIVER GUARD", "Enemy formations surround Banja Luka.", "Protect the evacuation corridor.", "Break the guardian's shield."],
-			["DROWNED KING", "The final regional guardian awaits in Tuzla.", "His army holds the last stronghold.", "Defeat the King and free Bosnia."]
+			["LOST ORACLE", "The Siren cult gathers above Tuzla.", "Avoid their energy volleys.", "Disrupt the Atlantean command."]
 		])
 	var mission: Array = descriptions[briefing_city_index]
 	text_at(String(mission[0]), 100, 271, 26, Color(0.62, 0.94, 1.0))
@@ -2225,9 +2342,9 @@ func draw_mission_briefing() -> void:
 		text_at(String(mission[line_index + 1]), 77, 352 + line_index * 48, 18, Color(0.91, 0.96, 1.0))
 	draw_rect(Rect2(79, 527, 562, 170), Color(0.06, 0.14, 0.25, 0.97))
 	text_at("MISSION OBJECTIVES", 215, 569, 25, Color(1.0, 0.86, 0.49))
-	if briefing_city_index == 4 or briefing_city_index == 9:
+	if briefing_city_index == 4 or briefing_city_index == 7:
 		text_at("- Defeat the final Zone Guardian", 109, 615, 21)
-		text_at("- Secure the regional trophy" if briefing_city_index == 9 else "- Recover the mysterious white orb", 109, 654, 21)
+		text_at("- Secure the regional trophy" if briefing_city_index == 7 else "- Recover the mysterious white orb", 109, 654, 21)
 	else:
 		text_at("- Survive 5 levels in this city", 109, 615, 21)
 		text_at("- Defeat the lieutenant and collect its orb", 109, 654, 20)
@@ -2235,6 +2352,12 @@ func draw_mission_briefing() -> void:
 	text_at("ENTER - DEPLOY", 259, 795, 26, Color.WHITE)
 	text_at("ESC - RETURN TO MAP", 226, 854, 19, Color(0.65, 0.87, 1.0))
 
+
+func campaign_city_departure() -> Vector2:
+	# Both regional first deployments leave the HQ visited by the story.
+	if city_route.size() >= 2 and city_route.size() != 6:
+		return CITY_POINTS[city_route[city_route.size()-2]]
+	return GEOGRAPHY.hq_position()
 
 func draw_city_flight() -> void:
 	if selected_city >= 5:
@@ -2244,18 +2367,20 @@ func draw_city_flight() -> void:
 	var destination: Vector2 = CITY_POINTS[selected_city]
 	var fraction := clampf(city_flight_time / CITY_FLIGHT_SECONDS, 0.0, 1.0)
 	var eased := fraction * fraction * (3.0 - 2.0 * fraction)
-	var departure := CAMPAIGN_BASE
-	if city_route.size() >= 2:
-		departure = CITY_POINTS[city_route[city_route.size() - 2]]
+	var departure := campaign_city_departure()
+	if not departure.is_finite():
+		# Preserve the existing departure rather than invent a geographic base.
+		draw_legacy_hq_relief()
+		departure = CAMPAIGN_BASE
+		destination = LEGACY_CITY_POINTS[selected_city]
+		text_at("SCHEMATIC FLIGHT - HQ COORDINATES UNDEFINED",65,900,17,Color(1.0,0.78,0.48))
 	var ship_pos := departure.lerp(destination, eased)
 	draw_line(departure, destination, Color(0.60, 0.90, 1.0, 0.6), 3.0, true)
 	draw_circle(departure, 9.0, Color(0.43, 1.0, 0.68))
 	draw_circle(destination, 15.0, Color(1.0, 0.78, 0.3))
-	var ship_shape := PackedVector2Array([
-		ship_pos + Vector2(0, -23), ship_pos + Vector2(-17, 15),
-		ship_pos + Vector2(0, 7), ship_pos + Vector2(17, 15)])
-	draw_colored_polygon(ship_shape, Color(0.24, 0.82, 1.0))
-	draw_circle(ship_pos + Vector2(0, 2), 5.0, Color(1.0, 0.91, 0.3))
+	draw_set_transform(ship_pos,(destination-departure).angle()+PI/2.0)
+	draw_player_ship_25d(Vector2.ZERO)
+	draw_set_transform(Vector2.ZERO)
 	draw_rect(Rect2(38, 35, 644, 93), Color(0.02, 0.07, 0.15, 0.95))
 	text_at("FLYING TO " + String(CITY_NAMES[selected_city]), 119, 96, 35, Color(0.90, 0.96, 1.0))
 
@@ -2272,6 +2397,7 @@ func draw_menu_background() -> void:
 
 func draw_main_menu() -> void:
 	draw_menu_background()
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 	var title_glow := 0.76 + 0.24 * sin(menu_anim_time * 2.1)
 	draw_rect(Rect2(70, 86, 580, 210), Color(0.03, 0.08, 0.17, 0.92))
 	draw_rect(Rect2(70, 86, 580, 6), Color(0.23, 0.84, 1.0))
@@ -2281,7 +2407,7 @@ func draw_main_menu() -> void:
 	var demo_ship := Vector2(565.0 + sin(menu_anim_time * 0.7) * 14.0, 165.0 + cos(menu_anim_time * 1.3) * 8.0)
 	draw_player_ship_25d(demo_ship)
 	for item_index in range(MENU_ITEMS.size()):
-		var top := 372.0 + float(item_index) * 82.0
+		var top := 348.0 + float(item_index) * 70.0
 		var active := item_index == main_menu_selection
 		var disabled := item_index == 0 and not save_available
 		draw_rect(Rect2(182.0, top, 356.0, 58.0), Color(0.16, 0.44, 0.71, 0.95) if active and not disabled else Color(0.07, 0.13, 0.24, 0.94))
@@ -2291,111 +2417,108 @@ func draw_main_menu() -> void:
 		text_at(label, 215.0, top + 37.0, 26, Color(0.45, 0.52, 0.62) if disabled else (Color.WHITE if active else Color(0.75, 0.88, 1.0)))
 	var progress_text: String = "SAVED: LEVEL %d   |   %d CITIES REACHED" % [int(pending_campaign_save["level"]), pending_campaign_save["city_route"].size()] if save_available else "NEW GAME: START FROM THE BALKAN WAR MAP"
 	text_at(progress_text, 110, 828, 18, Color(0.72, 0.92, 0.78))
+	if not campaign_progress_notice.is_empty(): text_at(campaign_progress_notice,35,934,13,Color(1,.76,.40))
 	text_at("UP/DOWN - CHOOSE    ENTER - CONFIRM", 153, 865, 20, Color(0.90, 0.96, 1.0))
 	text_at("M / [ ] / , .  AUDIO CONTROLS", 208, 903, 16, Color(0.70, 0.85, 0.98))
+	draw_set_transform(Vector2.ZERO)
 
 
 func draw_new_game_confirmation() -> void:
 	draw_main_menu()
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 	draw_rect(Rect2(80.0, 300.0, 560.0, 280.0), Color(0.035, 0.085, 0.16, 0.98))
 	draw_rect(Rect2(80.0, 300.0, 560.0, 6.0), Color(1.0, 0.68, 0.28))
 	text_at("START A NEW CAMPAIGN?", 132, 365, 28, Color(1.0, 0.88, 0.62))
 	text_at("Your existing campaign save will be replaced.", 103, 411, 18, Color(0.88, 0.94, 1.0))
 	text_at("ENTER - CONFIRM", 206, 477, 24, Color(0.55, 1.0, 0.7))
 	text_at("ESC - CANCEL", 235, 525, 22, Color(0.65, 0.86, 1.0))
+	draw_set_transform(Vector2.ZERO)
 
 
 func draw_options_menu(in_game: bool = false) -> void:
 	draw_menu_background()
-	draw_rect(Rect2(64, 88, 592, 788), Color(0.04, 0.09, 0.18, 0.96))
-	draw_rect(Rect2(64, 88, 592, 6), Color(0.29, 0.86, 1.0))
-	text_at("OPTIONS", 268, 145, 38, Color(0.93, 0.98, 1.0))
+	var left := (W-592.0)*0.5
+	draw_rect(Rect2(left, 32, 592, 900), Color(0.04, 0.09, 0.18, 0.96))
+	draw_rect(Rect2(left, 42, 592, 6), Color(0.29, 0.86, 1.0))
+	text_at("OPTIONS", left+204, 98, 38, Color(0.93, 0.98, 1.0))
+	var current_size := video_pending_size
+	var mode_labels := ["WINDOWED", "BORDERLESS FULLSCREEN", "FULLSCREEN"]
+	var resolution_label := "%d x %d" % [current_size.x,current_size.y]
+	if preset_index_for_size(current_size) < 0: resolution_label = "CUSTOM - " + resolution_label
 	var entries := [
 		"MUSIC: %s" % ("ON" if music_enabled else "OFF"),
 		"MUSIC VOLUME: %d%%" % int(music_volume * 100.0),
 		"SFX VOLUME: %d%%" % int(sfx_volume * 100.0),
 		"PERFORMANCE HUD: %s" % ("ON" if show_performance_stats else "OFF"),
 		"KEYBOARD CONTROLS",
+		"DISPLAY MODE: %s" % mode_labels[video_pending_mode],
+		"WINDOW RESOLUTION: %s" % resolution_label,
+		"APPLY VIDEO SETTINGS",
+		"RESTORE VIDEO DEFAULTS",
 		"BACK"
 	]
 	for item_index in range(entries.size()):
-		var y := 210.0 + float(item_index) * 72.0
+		var y := 132.0 + float(item_index) * 52.0
 		var active := item_index == options_menu_selection
-		draw_rect(Rect2(118.0, y, 482.0, 54.0), Color(0.15, 0.42, 0.69, 0.95) if active else Color(0.07, 0.13, 0.23, 0.95))
-		text_at(entries[item_index], 144.0, y + 34.0, 22, Color.WHITE if active else Color(0.78, 0.9, 1.0))
-	text_at("LEFT/RIGHT CHANGES VALUES  |  ENTER TOGGLE / BACK", 98, 674, 17, Color(0.80, 0.93, 1.0))
-	text_at("ESC - RETURN TO PAUSE MENU" if in_game else "ESC - RETURN TO MAIN MENU", 180, 703, 17, Color(0.62, 0.90, 1.0))
-	draw_rect(Rect2(104, 736, 514, 112), Color(0.05, 0.11, 0.21, 0.95))
-	text_at("CONTROLS", 285, 772, 24, Color(1.0, 0.86, 0.47))
-	text_at("CUSTOMIZE YOUR KEYBOARD IN KEYBOARD CONTROLS", 108, 807, 17, Color(0.88, 0.95, 1.0))
-	text_at("F2 DEBUG  F3 FPS  O GOD MODE", 180, 835, 17, Color(0.76, 0.88, 1.0))
+		draw_rect(Rect2(left+42, y, 508, 42), Color(0.15, 0.42, 0.69, 0.95) if active else Color(0.07, 0.13, 0.23, 0.95))
+		text_at(entries[item_index], left+58, y + 27.0, 17, Color.WHITE if active else Color(0.78, 0.9, 1.0))
+	text_at("LEFT/RIGHT CHANGES  |  ENTER APPLIES / SELECTS", left+54, 670, 15, Color(0.80, 0.93, 1.0))
+	text_at("ALT+ENTER FULLSCREEN  |  ESC - %s" % ("PAUSE MENU" if in_game else "MAIN MENU"), left+99, 695, 14, Color(0.62, 0.90, 1.0))
+	draw_rect(Rect2(left+40, 715, 514, 126), Color(0.05, 0.11, 0.21, 0.95))
+	text_at("CONTROLS", left+220, 750, 24, Color(1.0, 0.86, 0.47))
+	text_at("CUSTOMIZE YOUR KEYBOARD IN KEYBOARD CONTROLS", left+44, 784, 16, Color(0.88, 0.95, 1.0))
+	text_at("RESIZE THE WINDOW WITH ITS EDGES OR CORNERS", left+73, 813, 15, Color(0.76, 0.89, 1.0))
+	if DEBUG_SELECT.enabled(): text_at("F2 DEBUG  F3 FPS  O GOD MODE", left+157, 836, 15, Color(0.76, 0.88, 1.0))
 
 
 func draw_high_scores_screen() -> void:
 	draw_menu_background()
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 	draw_leaderboard()
 	text_at("ESC / ENTER - BACK TO MAIN MENU", 180, 855, 18, Color(0.70, 0.92, 1.0))
+	draw_set_transform(Vector2.ZERO)
 
+
+func get_debug_selector():
+	if debug_selector == null: debug_selector = DEBUG_SELECT.new(self)
+	return debug_selector
+
+func get_debug_wipe() -> Node2D:
+	if not is_instance_valid(debug_wipe):
+		debug_wipe = DEBUG_WIPE.new(self)
+		add_child(debug_wipe)
+	return debug_wipe
+
+func debug_session_active() -> bool:
+	return debug_selector != null and debug_selector.session
 
 func jump_to_debug_level() -> void:
-	# Start the chosen level immediately, skipping intermission and shop.
-	# Retain current equipment and God Mode so the target can be tested easily.
-	debug_run = true
-	debug_level_menu = false
-	debug_weapon_menu = false
-	# Only preceding cities are liberated; current city's missions remain open.
-	level = clampi(debug_selected_level, 1, MAX_LEVEL)
-	city_route.clear()
-	var active_city_slot: int = int(float(level - 1) / 5.0)
-	for city_index in range(active_city_slot):
-		city_route.append(city_index)
-	lives = maxi(lives, 3)
-	drops.clear()
-	active_multipliers.clear()
-	collected_orb_mask = 0
-	campaign_orbs_found_mask = 0
-	white_orb_collected = false
-	final_dialogue_stage = 0
-	final_dialogue_time = 0.0
-	total_kills = 0
-	single_shot_kills_since_drop = 0
-	score = 0
-	scrap = 0
-	fire_held = true # Require a fresh fire-key press after closing the menu.
-	start_level()
-
+	get_debug_selector().launch()
 
 func draw_debug_level_menu() -> void:
-	# Five columns = five cities; each column lists that city's five missions.
-	draw_rect(Rect2(0.0, 0.0, W, H), Color(0.0, 0.02, 0.07, 0.86))
-	draw_rect(Rect2(42.0, 205.0, 636.0, 550.0), Color(0.06, 0.12, 0.24, 0.98))
-	text_at("DEBUG LEVEL SELECT [F2]", 139, 260, 30, Color(0.45, 0.95, 1.0))
-	var page: int = 5 if debug_selected_level > CROATIA_FINAL_LEVEL else 0
-	for local_index in range(5):
-		var city_index: int = local_index + page
-		var start_x: float = 83.0 + float(local_index) * 122.0
-		text_at(String(CITY_NAMES[city_index]), start_x, 315, 16, Color(0.96, 0.80, 0.45))
-		for city_stage in range(5):
-			var stage_number := city_index * 5 + city_stage + 1
-			var top := 336.0 + float(city_stage) * 55.0
-			var active := stage_number == debug_selected_level
-			draw_rect(Rect2(start_x - 10.0, top, 105.0, 45.0), Color(0.14, 0.48, 0.72) if active else Color(0.10, 0.20, 0.35))
-			text_at("LVL %02d" % stage_number, start_x + 5.0, top + 30.0, 20, Color.WHITE if active else Color(0.74, 0.85, 0.95))
-	var selected_city_name := String(CITY_NAMES[clampi(int(float(debug_selected_level - 1) / 5.0), 0, CITY_NAMES.size() - 1)])
-	text_at("SELECTED: %s - LEVEL %d" % [selected_city_name, debug_selected_level], 172, 661, 23, Color(1.0, 0.9, 0.48))
-	text_at("LEFT/RIGHT: CITY     UP/DOWN: LEVEL", 130, 702, 18, Color(0.8, 0.91, 1.0))
-	text_at("ENTER: START     ESC / F2: CLOSE", 145, 730, 18, Color(0.65, 0.97, 0.8))
+	pass # Native Control overlay owns drawing, focus and pointer navigation.
 
 
 func apply_debug_weapon(choice: int) -> void:
+	if choice in [5,6]:
+		if nm_weapons_unlocked:
+			nm_weapon = choice-4
+			debug_run = true
+			debug_weapon_menu = false
+			if debug_session_active(): debug_selector.remember_primary()
+		return
+	if choice < 0 or choice > 4:
+		return
 	if level <= CROATIA_FINAL_LEVEL and choice >= 3:
 		return # Advanced weapons unlock in Bosnia (level 26).
 	# Test-only loadout; never auto-save or charge Scrap.
 	# Arc Lightning is a standalone primary weapon, not an add-on.
 	debug_run = true
+	nm_weapon = 0
 	damage_level = 0 if choice == 0 or choice >= 3 else (3 if choice == 1 else 6)
 	arc_lightning_owned = choice == 3
 	plasma_cannon_active = choice == 4
+	if debug_session_active(): debug_selector.remember_primary()
 	arc_lightning_cooldown = 0.0
 	arc_lightning_effects.clear()
 	player_bullets.clear()
@@ -2408,17 +2531,64 @@ func draw_debug_weapon_menu() -> void:
 	draw_rect(Rect2(0, 0, W, H), Color(0.0, 0.02, 0.07, 0.86))
 	draw_rect(Rect2(95, 210, 530, 545), Color(0.06, 0.12, 0.24, 0.98))
 	text_at("DEBUG WEAPON SELECT [F4]", 138, 273, 27, Color(0.45, 0.95, 1.0))
-	var names := ["SINGLE SHOT", "DOUBLE SHOT", "TRIPLE SHOT", "ARC LIGHTNING", "PLASMA CANNON"]
+	var names = COMBAT_PROGRESS.PRIMARY_GRADES
 	for i in range(names.size()):
-		var y := 318.0 + float(i) * 70.0
-		draw_rect(Rect2(130, y, 460, 56), Color(0.15, 0.44, 0.68) if i == debug_weapon_selection else Color(0.1, 0.2, 0.34))
-		var locked: bool = level <= CROATIA_FINAL_LEVEL and i >= 3
-		text_at("%d - %s%s" % [i + 1, names[i], " [LVL 26]" if locked else ""], 148, y + 36, 21, Color(0.48, 0.55, 0.62) if locked else Color.WHITE)
-	text_at("UP / DOWN + ENTER  OR  KEYS 1-5", 151, 695, 18, Color(0.77, 0.92, 1.0))
+		var y := 300.0 + float(i) * 50.0
+		draw_rect(Rect2(130, y, 460, 46), Color(0.15, 0.44, 0.68) if i == debug_weapon_selection else Color(0.1, 0.2, 0.34))
+		var locked: bool = (level <= CROATIA_FINAL_LEVEL and i in [3,4]) or (i >= 5 and not nm_weapons_unlocked)
+		text_at("%d - %s%s" % [i + 1, names[i], " [LOCKED]" if locked else ""], 148, y + 30, 21, Color(0.48, 0.55, 0.62) if locked else Color.WHITE)
+	text_at("UP / DOWN + ENTER  OR  KEYS 1-7", 151, 695, 18, Color(0.77, 0.92, 1.0))
 	text_at("ESC / F4 CLOSE  |  FREE QA LOADOUT", 151, 729, 17, Color(0.62, 0.96, 0.77))
 
 
-func start_level(resume_boss: bool = false) -> void:
+func enter_level() -> void:
+	# User-facing entry, shared by travel, Continue, shops and F2. The low-level
+	# start_level also remains the one post-intro combat initialization path.
+	level_intro_requested = true
+	start_level()
+
+func start_level(resume_boss: bool = false, opening_intro: bool = false, preparing_survival_retry: bool = false) -> void:
+	if is_instance_valid(debug_wipe): debug_wipe.cancel()
+	city_boss_defeated_level = 0
+	CACHED_COMBAT_ART.prepare() # Atlases are preloaded; activation creates no resources.
+	if not is_instance_valid(level_intro_view):
+		level_intro_view = LEVEL_INTRO.new()
+		add_child(level_intro_view)
+	var wants_intro := level_intro_requested
+	level_intro_requested = false
+	if level == SERBIA.RESERVED:
+		if final_campaign_completed: FINALE.restore_ending(self)
+		else: FINALE.start(self)
+		return
+	if in_serbia(): sr_city_shop = false
+	if in_serbia(): SR_SCENERY.prepare(SERBIA.city(level,sr_route),city_mission())
+	reset_player_spawn_position()
+	if in_macedonia():
+		MACEDONIA.SCENERY.prepare(MACEDONIA.city(level,nm_route),city_mission())
+		MACEDONIA.warm_art()
+	brimstone_trial_pending = false
+	brimstone_trial_stage = 0
+	brimstone_trial_remaining = 0
+	brimstone_completion_time = 0.0
+	montenegro_travel_elapsed = 0.0
+	montenegro_just_arrived = false
+	podgorica_intro_stage = -1
+	podgorica_intro_time = 0.0
+	survival_complete = false
+	survival_wave_clock = 0.0
+	survival_pending_wave.clear()
+	survival_pending_spec.clear()
+	survival_warning = false
+	survival_next_tank = 1
+	survival_last_wave.clear()
+	survival_postponements = 0
+	survival_spawn_queue.clear()
+	survival_burst_clock = 0.0
+	survival_pressure_clock = 0.0
+	survival_spawn_serial = 0
+	survival_spawn_totals = [0,0,0,0,0,0]
+	brimstone_impacts.clear()
+	reset_brimstone_skill()
 	if level <= CROATIA_FINAL_LEVEL:
 		arc_lightning_owned = false
 		plasma_cannon_active = false
@@ -2445,7 +2615,7 @@ func start_level(resume_boss: bool = false) -> void:
 	arc_lightning_cooldown = 0.0
 	boss.clear()
 	boss_active = false
-	boss_pending = level % 5 == 0 # Guardians at 5/10/15/20/25; final shop follows the boss
+	boss_pending = SERBIA.miniboss(level) if in_serbia() else (city_mission() == 5 if in_macedonia() else level % 5 == 0) # Guardians at 5/10/15/20/25; final shop follows the boss
 	pre_boss_shop = false
 	boss_intro_time = 0.0
 	boss_reward_time = 0.0
@@ -2457,7 +2627,7 @@ func start_level(resume_boss: bool = false) -> void:
 	waves_spawned = 0
 	wave_path_ids.clear()
 	boss_phase = 1
-	boss_shields = 4 if level == CROATIA_FINAL_LEVEL else 2
+	boss_shields = 2
 	boss_shield_hp = 0.0
 	boss_shield_max_hp = 0.0
 	boss_shield_round = 1
@@ -2481,26 +2651,66 @@ func start_level(resume_boss: bool = false) -> void:
 	ability_cooldown = 0.0 # Ready again at the beginning of a mission.
 	level_time = 0.0
 	kills = 0
-	target_kills = waves_for_level() * enemies_per_wave()
-	if resume_boss:
+	if in_serbia():
+		target_kills = enemies_per_wave()*2
+	elif in_macedonia():
+		target_kills = CAMPAIGN_DENSITY.macedonia_level_total(city_mission()) if level != MACEDONIA.LAST else 0
+	elif level != BRIMSTONE.LEVEL and not is_region_boss():
+		var target_multiplier := CAMPAIGN_DENSITY.BOSNIA_MULTIPLIER if in_bosnia() else CAMPAIGN_DENSITY.CROATIA_MULTIPLIER
+		target_kills = CAMPAIGN_DENSITY.legacy_region_total(city_mission(),target_multiplier)
+	else: target_kills = 0
+	# Every entry point resets the same mission state before deciding whether
+	# combat is gated by a pre-level shop. No previous mission/UI state leaks
+	# into a Skopje shop (including a selector opened from Game Over).
+	if in_macedonia() and MACEDONIA.city(level,nm_route) == 3 and not resume_boss and nm_shop_prepared_level != level:
+		if not drops.is_empty():
+			nm_shop_mode = "level"
+			begin_pre_boss_shop_wait()
+			save_campaign_checkpoint("nm_level_shop")
+		else: MAC_FLOW.open_level_shop(self)
+		return
+	if level == BRIMSTONE.LEVEL:
+		if preparing_survival_retry:
+			state = "shop"
+			save_campaign_checkpoint("brimstone_trial" if brimstone_trial_pending else "survival_retry_shop")
+		elif opening_intro:
+			state = "podgorica_intro"
+			podgorica_intro_time = LEVEL_TITLE_SECONDS
+			save_campaign_checkpoint("podgorica_intro")
+		else:
+			spawn_survival_wave()
+			save_campaign_checkpoint("playing")
+	elif resume_boss:
 		# Resuming after the shop must NOT show a second shop.
 		begin_boss_intro()
 		save_campaign_checkpoint("pre_boss")
 	elif is_region_boss():
+		if level == MACEDONIA.LAST and nm_shop_prepared_level == level:
+			begin_boss_intro()
+			save_campaign_checkpoint("pre_boss")
+			queue_redraw()
+			return # The Skopje pre-level shop also satisfies the Guardian shop rule.
 		# Regional guardians also have shops BEFORE combat. Give any
 		# remaining rewards time to fall, then wait four clear seconds.
 		begin_pre_boss_shop_wait()
 		save_campaign_checkpoint("playing")
 	else:
-		spawn_wave()
-		save_campaign_checkpoint("playing")
+		if wants_intro: begin_level_transition(true)
+		else:
+			spawn_wave()
+			save_campaign_checkpoint("playing")
 	queue_redraw()
 
-func begin_level_transition() -> void:
+func begin_level_transition(entry: bool = false) -> void:
 	ship_status_open = false
 	# Preserve falling rewards during the silent break and level-title intro.
 	state = "intermission"
-	level_transition_time = LEVEL_TRANSITION_SECONDS + LEVEL_TITLE_SECONDS
+	level_transition_time = LEVEL_INTRO.DURATION if entry else LEVEL_TRANSITION_SECONDS + LEVEL_TITLE_SECONDS
+	waves_spawned = 0
+	level_time = 0
+	if not is_instance_valid(level_intro_view):
+		level_intro_view = LEVEL_INTRO.new()
+		add_child(level_intro_view)
 	# Checkpoint the next mission before the between-level countdown.
 	save_campaign_checkpoint("playing")
 	player_bullets.clear()
@@ -2511,15 +2721,29 @@ func begin_level_transition() -> void:
 	queue_redraw()
 
 func spawn_wave() -> void:
+	if in_serbia():
+		if level < 100 and state == "playing": SR_COMBAT.spawn(self)
+		return
+	if state.begins_with("nm_"): return
+	if in_macedonia():
+		MAC_COMBAT.spawn_wave(self)
+		return
+	if state in ["montenegro_travel", "podgorica_intro"]:
+		return
+	if level == BRIMSTONE.LEVEL:
+		spawn_survival_wave()
+		return
 	# Exactly two waves for every regular mission, preserving the stage total.
 	# Each wave contains mirrored groups plus additional balanced pairs.
 	waves_spawned += 1
 	var path_id := randi_range(0, 3)
 	# Later missions rotate entry patterns, but keep the same smooth motion.
 	wave_path_ids.append(path_id)
-	var formation_size := int(float(enemies_per_wave()) / 2.0)
+	var wave_enemy_count := enemies_per_wave()
+	var formation_size := ceili(float(wave_enemy_count) / 2.0)
 	for side in range(2):
 		for unit_index in range(formation_size):
+			if unit_index*2+int(side) >= wave_enemy_count: continue
 			var index := unit_index % 5
 			var group_index := int(float(unit_index) / 5.0)
 			var left := side == 0
@@ -2552,7 +2776,8 @@ func spawn_wave() -> void:
 			# Slightly offset additional groups so that 15/20-unit formations
 			# do not completely overlap the first ten units.
 			var group_shift := float(group_index) * (27.0 if left else -27.0)
-			var target_pos := Vector2(clampf(formation_x + group_shift, 72.0, W - 72.0), row_y - float(group_index) * 34.0 + float(waves_spawned - 1) * 20.0)
+			var expanded_formation_x := formation_x/BASE_W*W
+			var target_pos := Vector2(clampf(expanded_formation_x + group_shift*W/BASE_W, 72.0, W - 72.0), row_y - float(group_index) * 34.0 + float(waves_spawned - 1) * 20.0)
 			var start_pos := Vector2(-85.0 - float(index) * 35.0 if left else W + 85.0 + float(index) * 35.0, 110.0 + float(index) * 38.0)
 			enemies.append({
 				"pos": start_pos,
@@ -2564,7 +2789,7 @@ func spawn_wave() -> void:
 				"path": path_id,
 				"side": -1.0 if left else 1.0,
 				"offset": float(index) * 0.26,
-				"hp": int(BOSNIA_ENEMY_STATS[kind]["hp"]) if in_bosnia() else (3 if is_guard and level <= 5 else (5 + mini(int(float(level - 1) / 5.0), 4) if is_guard else 2 + mini(int(float(level - 1) / 5.0), 4))),
+				"hp": regular_enemy_hp(kind,level),
 				"kind": kind,
 				"armor_left": 3 if kind == 4 else 0
 			})
@@ -2572,6 +2797,17 @@ func spawn_wave() -> void:
 				enemies.back()["visual_armor_max_hp"] = float(enemies.back()["hp"])
 
 func move_enemy(enemy: Dictionary, delta: float) -> void:
+	if int(enemy["kind"]) >= 10:
+		SR_COMBAT.move(self,enemy,delta)
+		return
+	if int(enemy["kind"]) >= 6:
+		MACEDONIA.move_enemy(enemy,delta)
+		enforce_player_spawn_clearance(enemy)
+		return
+	var slow := float(enemy.get("tesla_slow",0.0))
+	if slow > 0:
+		enemy["tesla_slow"] = maxf(0,slow-delta)
+		delta *= 0.75
 	enemy["prev_pos"] = enemy["pos"]
 	# Continuous path: no offset jumps when an enemy finishes entering.
 	var age: float = float(enemy["age"]) + delta
@@ -2579,8 +2815,8 @@ func move_enemy(enemy: Dictionary, delta: float) -> void:
 	var flight_time := age - float(enemy["delay"])
 	if flight_time <= 0.0:
 		return
-	var entrance_time: float = 2.8
-	if in_bosnia() and int(enemy["kind"]) >= 3:
+	var entrance_time: float = COMBAT_PROGRESS.TRIAL_ENTRANCE_SECONDS if enemy.get("brimstone_trial",false) else 2.8
+	if not enemy.get("brimstone_trial",false) and in_bosnia() and int(enemy["kind"]) >= 3:
 		entrance_time = maxf(1.9, Vector2(enemy["start"]).distance_to(Vector2(enemy["target"])) / float(BOSNIA_ENEMY_STATS[int(enemy["kind"])]["speed"]))
 	var fraction := clampf(flight_time / entrance_time, 0.0, 1.0)
 	var eased := fraction * fraction * (3.0 - 2.0 * fraction)
@@ -2628,8 +2864,358 @@ func move_enemy(enemy: Dictionary, delta: float) -> void:
 		elif int(enemy["kind"]) == 1:
 			enemy_position.y += sin(t * 0.9) * 7.0
 	enemy_position.x = clampf(enemy_position.x, -360.0, W + 360.0)
-	enemy_position.y = clampf(enemy_position.y, 55.0, 650.0)
+	# Trial ships enter from above together; do not snap them to the top clamp.
+	if not enemy.get("brimstone_trial",false) or fraction >= 1.0:
+		enemy_position.y = clampf(enemy_position.y, 55.0, 650.0)
 	enemy["pos"] = enemy_position
+	var retreat: float = float(enemy.get("horde_retreat",BRIMSTONE.RETREAT_SECONDS))
+	if level == BRIMSTONE.LEVEL and brimstone_trial_stage == 0 and age > retreat:
+		enemy["pos"] += Vector2(side * (age - retreat) * 180.0, -(age - retreat) * 35.0)
+	enforce_player_spawn_clearance(enemy)
+
+
+func reset_player_spawn_position() -> void:
+	PLAYER_Y = clampf(H*PLAYER_START_HEIGHT_RATIO,PLAYER_HALF_HEIGHT_FOR_CLEARANCE,H-40.0)
+	player_x = W*0.5
+
+
+func enemy_clearance_half_height(kind: int) -> float:
+	if kind in [1,4,7]: return 60.0 # Keep armor plates and tank silhouettes clear.
+	if kind >= 6: return 52.0
+	return 38.0
+
+
+func enforce_player_spawn_clearance(enemy: Dictionary) -> void:
+	# Treat the player's start lane as a protected rectangle: ordinary and large
+	# enemy silhouettes stay above its vertical clearance boundary. Their X
+	# movement and formation lanes remain unchanged, so this only affects a path
+	# if it would enter the ship's safe zone.
+	var kind := int(enemy.get("kind",0))
+	var horizontal_buffer := PLAYER_SAFE_ZONE_HALF_WIDTH + 36.0
+	var enemy_pos: Vector2 = enemy["pos"]
+	if absf(enemy_pos.x-player_x) <= horizontal_buffer:
+		var minimum_gap := PLAYER_HALF_HEIGHT_FOR_CLEARANCE + enemy_clearance_half_height(kind) + PLAYER_SAFE_ENEMY_VERTICAL_GAP
+		enemy_pos.y = minf(enemy_pos.y,PLAYER_Y-minimum_gap)
+		enemy["pos"] = enemy_pos
+
+func survival_phase() -> int:
+	return clampi(int(level_time / BRIMSTONE.PHASE_SECONDS) + 1, 1, 5)
+
+func survival_fire_interval() -> float:
+	var base := lerpf(1.15,0.90,clampf(level_time/BRIMSTONE.DURATION,0,1))
+	return lerpf(base,0.75,smoothstep(540.0,600.0,level_time))
+
+func regular_enemy_hp(kind: int, source_level: int) -> int:
+	if kind >= 10: return SERBIA.STATS[kind].hp
+	if kind >= 6: return MACEDONIA.ENEMY_STATS[kind]["hp"]
+	if kind >= 3:
+		return int(BOSNIA_ENEMY_STATS[kind]["hp"])
+	return (3 if source_level <= 5 else 5+mini(int(float(source_level-1)/5.0),4)) if kind == 1 else 2+mini(int(float(source_level-1)/5.0),4)
+
+func brimstone_development_progress() -> float:
+	return clampf(level_time / BRIMSTONE.DURATION, 0.0, 1.0)
+
+func draw_brimstone_mission_hud() -> void:
+	if level != BRIMSTONE.LEVEL or state not in ["playing", "brimstone_complete", "brimstone_trial", "podgorica_intro"]:
+		return
+	var progress := brimstone_development_progress()
+	text_at("PROJECT BRIMSTONE  %d%%" % int(progress * 100.0),365,126,16,Color(1.0,0.83,0.37))
+	draw_rect(Rect2(365,145,335,8),Color(0.13,0.17,0.23))
+	draw_rect(Rect2(365,145,335*progress,8),Color(1.0,0.40,0.08))
+
+
+func draw_survival_wave_warning() -> void:
+	if level != BRIMSTONE.LEVEL or state != "playing" or not survival_warning: return
+	var armored := false
+	var columns: Array[float] = []
+	for enemy in survival_pending_wave:
+		if int(enemy["kind"]) in BRIMSTONE.TANK_KINDS: armored = true
+	columns.assign([58.0,209.0,511.0,662.0])
+	draw_rect(Rect2(48,184,624,48),Color(0.16,0.08,0.035,0.94))
+	var label := "ARMORED WAVE INBOUND" if armored else "HEAVY ASSAULT INBOUND"
+	var width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
+	text_at(label,(W-width)/2.0,215,21,Color(1.0,0.72,0.29))
+	for column in columns:
+		draw_polyline(PackedVector2Array([Vector2(column-7,242),Vector2(column,249),Vector2(column+7,242)]),Color(1.0,0.72,0.29),2,true)
+
+func spawn_survival_wave() -> void:
+	if level != BRIMSTONE.LEVEL or state != "playing" or game_paused or survival_complete:
+		return
+	# Explicit entry point respects the same director, including tank warnings.
+	if not survival_spawn_queue.is_empty() or (waves_spawned > 0 and survival_wave_clock > BRIMSTONE.WARNING_SECONDS): return
+	if survival_pending_wave.is_empty():
+		prepare_survival_wave()
+		if survival_warning or survival_pending_wave.is_empty():
+			return
+	if survival_warning and survival_wave_clock > 0.0: return
+	launch_survival_wave()
+
+func prepare_survival_wave() -> void:
+	if level != BRIMSTONE.LEVEL or state != "playing" or game_paused or survival_complete: return
+	if not survival_spawn_queue.is_empty() or not survival_pending_wave.is_empty(): return
+	var spec := BRIMSTONE.wave_spec(survival_phase(),waves_spawned,level_time,survival_next_tank)
+	for slot in range(spec["kinds"].size()):
+		survival_pending_wave.append({"kind":int(spec["kinds"][slot]),"left":slot%2 == 0,"path":int(spec["path"]),"ordinal":slot})
+	survival_pending_spec = spec
+	survival_warning = false
+	for enemy in survival_pending_wave:
+		if int(enemy["kind"]) in BRIMSTONE.TANK_KINDS: survival_warning = true
+	if survival_warning: survival_wave_clock = maxf(survival_wave_clock,BRIMSTONE.WARNING_SECONDS)
+
+func launch_survival_wave() -> void:
+	if level != BRIMSTONE.LEVEL or state != "playing" or game_paused or survival_complete or (survival_warning and survival_wave_clock > 0.0): return
+	if survival_pending_wave.is_empty() or not survival_spawn_queue.is_empty(): return
+	var kinds: Array[int] = []
+	for enemy in survival_pending_wave:
+		kinds.append(int(enemy["kind"]))
+		enemy["warned"] = survival_warning
+		survival_spawn_queue.append(enemy)
+	var phase := survival_phase()
+	var next_interval: float = BRIMSTONE.wave_spec(phase,waves_spawned,level_time,survival_next_tank)["interval"]
+	waves_spawned += 1
+	survival_wave_clock = next_interval
+	survival_last_wave = {"time":level_time,"phase":phase,"kinds":kinds,"interval":survival_wave_clock,"warned":survival_warning,"postponements":survival_postponements}
+	survival_pending_wave.clear()
+	survival_pending_spec.clear()
+	survival_warning = false
+	survival_burst_clock = 0.0
+	emit_survival_burst()
+
+func survival_visible_count() -> int:
+	var count := 0
+	for enemy in enemies:
+		var pos: Vector2 = enemy["pos"]
+		if pos.x >= 24 and pos.x <= W-24 and pos.y >= 55 and pos.y <= 700: count += 1
+	return count
+
+func emit_survival_burst() -> void:
+	if brimstone_trial_stage > 0: return
+	if level != BRIMSTONE.LEVEL or state != "playing" or game_paused or survival_complete: return
+	var room: int = int(BRIMSTONE.ENEMY_CAPS[survival_phase()-1])-enemies.size()
+	if room <= 0:
+		survival_postponements += 1
+		survival_burst_clock = 0.16
+		return
+	var occupied := {}
+	var tanks := 0
+	for enemy in enemies:
+		if enemy.has("horde_slot"): occupied[int(enemy["horde_slot"])] = true
+		if int(enemy["kind"]) in BRIMSTONE.TANK_KINDS: tanks += 1
+	var amount: int = mini(BRIMSTONE.BURST_SIZE,mini(room,survival_spawn_queue.size()))
+	for index in range(amount):
+		var ticket: Dictionary = survival_spawn_queue[0]
+		var kind: int = ticket["kind"]
+		if kind in BRIMSTONE.TANK_KINDS:
+			kind = survival_next_tank if tanks < int(BRIMSTONE.TANK_CAPS[survival_phase()-1]) else [0,3,2][survival_spawn_serial%3]
+		var chosen := -1
+		for pass_index in range(2):
+			for offset in range(BRIMSTONE.FORMATION_SLOTS):
+				var slot: int = (offset*5+survival_spawn_serial*7)%BRIMSTONE.FORMATION_SLOTS
+				if occupied.has(slot): continue
+				var point: Vector2 = BRIMSTONE.formation_point(slot)
+				if pass_index == 0 and ((point.x < W/2.0) != bool(ticket["left"]) or (kind in BRIMSTONE.TANK_KINDS and point.y < 480)): continue
+				chosen = slot
+				break
+			if chosen >= 0: break
+		if chosen < 0:
+			survival_postponements += 1
+			break
+		var target: Vector2 = BRIMSTONE.formation_point(chosen)
+		var left := target.x < W/2.0
+		var start := Vector2(-64.0 if left else W+64.0,clampf(target.y-35.0,160,590))
+		var path: int = int(ticket["path"])
+		if path == 0 and target.y < 250: path = 1 # Keep the top-row entrance below the HUD.
+		var hp := regular_enemy_hp(kind,CROATIA_FINAL_LEVEL)
+		var enemy := {"pos":start,"prev_pos":start,"start":start,"target":target,
+			"age":0.0,"delay":0.0,"path":path,"side":-1.0 if left else 1.0,
+			"offset":float(survival_spawn_serial%8)*0.26,"hp":hp,"kind":kind,"armor_left":3 if kind == 4 else 0,
+			"horde_slot":chosen,"horde_serial":survival_spawn_serial,"horde_warned":bool(ticket["warned"]),
+			"horde_retreat":BRIMSTONE.RETREAT_SECONDS+float(survival_spawn_serial%7)*0.7}
+		if kind == 1: enemy["visual_armor_max_hp"] = float(hp)
+		if ticket.get("trial",false): enemy["brimstone_trial"] = true
+		enemies.append(enemy)
+		occupied[chosen] = true
+		survival_spawn_serial += 1
+		survival_spawn_totals[kind] += 1
+		survival_spawn_queue.pop_front()
+		if kind in BRIMSTONE.TANK_KINDS:
+			tanks += 1
+			survival_next_tank = 4 if kind == 1 else 1
+	survival_burst_clock = 0.12 if level_time >= 540 else BRIMSTONE.BURST_SECONDS
+
+func update_survival_director(delta: float) -> void:
+	if brimstone_trial_stage > 0:
+		return
+	if level != BRIMSTONE.LEVEL or state != "playing" or game_paused or survival_complete: return
+	survival_wave_clock -= delta
+	survival_burst_clock -= delta
+	if not survival_spawn_queue.is_empty() and survival_burst_clock <= 0:
+		emit_survival_burst()
+		if survival_spawn_queue.is_empty(): return # Never emit two bursts in one frame.
+	survival_pressure_clock -= delta
+	if survival_pressure_clock <= 0:
+		survival_pressure_clock = 0.35
+		var base_desired: int = 60 if level_time >= 540 else int(BRIMSTONE.MIN_VISIBLE[survival_phase()-1])
+		var desired: int = CAMPAIGN_DENSITY.survival_visible_target(base_desired)
+		if survival_spawn_queue.is_empty() and survival_pending_wave.is_empty() and enemies.size() < int(BRIMSTONE.ENEMY_CAPS[survival_phase()-1]) and survival_visible_count() < desired:
+			survival_wave_clock = minf(survival_wave_clock,0.35)
+	if not survival_pending_spec.is_empty() and int(survival_pending_spec["phase"]) != survival_phase():
+		survival_pending_wave.clear()
+		survival_pending_spec.clear()
+		survival_warning = false
+	if survival_spawn_queue.is_empty() and survival_pending_wave.is_empty() and survival_wave_clock <= BRIMSTONE.WARNING_SECONDS:
+		prepare_survival_wave()
+	if not survival_pending_wave.is_empty() and survival_wave_clock <= 0.0:
+		launch_survival_wave()
+
+func complete_survival() -> void:
+	if level != BRIMSTONE.LEVEL or state != "playing" or survival_complete or lives <= 0 or level_time < BRIMSTONE.DURATION:
+		return
+	if brimstone_trial_stage == 0:
+		COMBAT_PROGRESS.begin_completion(self)
+		return
+	if brimstone_trial_stage != 2 or brimstone_trial_remaining > 0: return
+	if brimstone_trial_stage > 0: brimstone_charge = 0
+	brimstone_trial_stage = 0
+	brimstone_trial_pending = false
+	survival_complete = true
+	survival_spawn_queue.clear()
+	survival_pending_wave.clear()
+	survival_pending_spec.clear()
+	survival_warning = false
+	var newly_unlocked := not brimstone_unlocked
+	brimstone_unlocked = true
+	brimstone_level = maxi(1, brimstone_level)
+	reset_brimstone_skill()
+	ship_status_open = false
+	state = "brimstone_complete"
+	brimstone_completion_time = 0.0
+	enemies.clear()
+	player_bullets.clear()
+	enemy_bullets.clear()
+	radial_bullets.clear()
+	drops.clear()
+	if newly_unlocked: persist_brimstone_unlock()
+	save_campaign_checkpoint("brimstone_complete")
+	queue_redraw()
+
+func begin_montenegro_travel(resuming: bool = false) -> void:
+	if state == "montenegro_travel" or level != BOSNIA_FINAL_LEVEL:
+		return
+	if not resuming and state not in ["hq_dialogue", "brimstone_briefing"]:
+		return
+	state = "montenegro_travel"
+	montenegro_travel_elapsed = 0.0
+	montenegro_just_arrived = false
+	hq_dialogue_index = BRIMSTONE.LINES.size()-1
+	game_paused = false
+	ship_status_open = false
+	debug_level_menu = false
+	debug_weapon_menu = false
+	boss_active = false
+	boss_pending = false
+	boss.clear()
+	enemies.clear()
+	player_bullets.clear()
+	enemy_bullets.clear()
+	radial_bullets.clear()
+	drops.clear()
+	level_time = 0.0
+	waves_spawned = 0
+	fire_held = true
+	save_campaign_checkpoint("montenegro_travel")
+	queue_redraw()
+
+func finish_montenegro_travel() -> void:
+	if state != "montenegro_travel" or montenegro_travel_elapsed < BRIMSTONE.TRAVEL_SECONDS:
+		return
+	begin_podgorica_intro()
+
+func begin_podgorica_intro(resuming: bool = false) -> void:
+	if state == "podgorica_intro":
+		return
+	if resuming:
+		if level != BRIMSTONE.LEVEL:
+			return
+	elif state != "montenegro_travel" or montenegro_travel_elapsed < BRIMSTONE.TRAVEL_SECONDS:
+		return
+	level = BRIMSTONE.LEVEL
+	start_level(false,true)
+	montenegro_just_arrived = true
+
+func update_podgorica_intro(delta: float) -> void:
+	if state != "podgorica_intro" or game_paused:
+		return
+	podgorica_intro_time = maxf(0.0,podgorica_intro_time-maxf(0.0,delta))
+	if podgorica_intro_time > 0.0:
+		return
+	if podgorica_intro_stage < BRIMSTONE.OPENING_LINES.size():
+		podgorica_intro_stage += 1
+		podgorica_intro_time = FINAL_DIALOGUE_LINE_SECONDS if podgorica_intro_stage < BRIMSTONE.OPENING_LINES.size() else LEVEL_TITLE_SECONDS
+	else:
+		start_podgorica()
+		montenegro_just_arrived = true
+	# As in the orb dialogue, each line gets its full display time; never
+	# forward a late frame's excess time into another line or active gameplay.
+
+func start_podgorica() -> void:
+	level = BRIMSTONE.LEVEL
+	start_level()
+
+func retry_podgorica() -> void:
+	if in_serbia() and state == "gameover":
+		lives = maxi(lives,3)
+		start_level()
+		return
+	if in_macedonia() and state == "gameover":
+		lives = maxi(lives,3)
+		nm_shop_prepared_level = 0
+		start_level()
+		return
+	if survival_complete or state in ["brimstone_complete","nm_return","nm_hq","nm_map","nm_travel","nm_complete"]: return
+	if state == "playing" and brimstone_trial_stage > 0 and lives > 0: return
+	if is_survival_retry_shop(): return
+	if level == BRIMSTONE.LEVEL and lives <= 0 and state != "gameover":
+		finish_run(false) # A pending last-life loss must not bypass preparation.
+	if state == "gameover" and level == BRIMSTONE.LEVEL:
+		if not awaiting_score_name:
+			open_survival_retry_shop()
+		return
+	lives = maxi(lives, 3)
+	start_podgorica()
+
+func is_survival_retry_shop() -> bool:
+	return state == "shop" and level == BRIMSTONE.LEVEL and not pre_boss_shop
+
+func checkpoint_survival_failure() -> void:
+	if level != BRIMSTONE.LEVEL or lives > 0:
+		return
+	if brimstone_trial_stage > 0: brimstone_charge = 0
+	brimstone_trial_pending = false
+	if not survival_retry_grant_used:
+		# Preserve earned Scrap. Only top up the normal 500 grant when the
+		# existing Double Shot price would otherwise remain unaffordable.
+		var grant := 500
+		if damage_level < 3 and not arc_lightning_owned and not plasma_cannon_active and nm_weapon == 0:
+			grant = maxi(grant, upgrade_cost(3) - scrap)
+		scrap += grant
+		survival_retry_grant_used = true
+	save_campaign_checkpoint("survival_retry_shop")
+
+func open_survival_retry_shop() -> void:
+	if is_survival_retry_shop(): return
+	if level != BRIMSTONE.LEVEL or awaiting_score_name or not survival_retry_grant_used:
+		return
+	lives = maxi(lives, 3)
+	game_paused = false
+	debug_level_menu = false
+	debug_weapon_menu = false
+	drops.clear()
+	active_multipliers.clear()
+	# Reuse mission cleanup without spawning a wave or writing an intermediate
+	# gameplay/intro checkpoint. The existing Shop draws and handles purchases.
+	start_level(false, false, true)
+
 
 func begin_boss_reward_time() -> void:
 	# Guardian victory is independent of waves/enemies. This transition runs
@@ -2660,26 +3246,40 @@ const HQ_LINES := [
 ]
 
 
+func current_hq_speakers() -> Array:
+	if state == "nm_hq": return MACEDONIA.SPEAKERS
+	return BRIMSTONE.SPEAKERS if level == BOSNIA_FINAL_LEVEL else HQ_SPEAKERS
+
+func current_hq_lines() -> Array:
+	if state == "nm_hq": return MACEDONIA.LINES
+	return BRIMSTONE.LINES if level == BOSNIA_FINAL_LEVEL else HQ_LINES
+
+func hq_flight_seconds() -> float:
+	return SHOP_ARRIVAL_SECONDS if level == BOSNIA_FINAL_LEVEL else HQ_FLIGHT_SECONDS
+
 func hq_line_duration() -> float:
-	if HQ_SPEAKERS[hq_dialogue_index] == "ONE WEEK LATER":
+	if current_hq_speakers()[hq_dialogue_index] == "ONE WEEK LATER":
 		return 3.2
-	var line: String = String(HQ_LINES[hq_dialogue_index])
+	var line: String = String(current_hq_lines()[hq_dialogue_index])
 	var word_count: int = line.split(" ", false).size()
 	var sentence_count: int = line.count(".") + line.count("!") + line.count("?")
 	return clampf(float(word_count) * 60.0 / HQ_READING_WPM + float(sentence_count) * HQ_SENTENCE_PAUSE + 1.2, 3.0, 20.0)
 
 
 func advance_hq_dialogue() -> void:
+	if state != "hq_dialogue":
+		return
 	hq_elapsed = 0.0
 	hq_dialogue_index += 1
-	if hq_dialogue_index >= HQ_LINES.size():
+	if hq_dialogue_index >= current_hq_lines().size() and level == BOSNIA_FINAL_LEVEL:
+		begin_montenegro_travel()
+	elif hq_dialogue_index >= current_hq_lines().size():
 		# Unlock Bosnia only AFTER the HQ debriefing, never during the flight.
-		if city_route.size() == 4 and not city_route.has(4):
-			city_route.append(4)
-		level = BOSNIA_START_LEVEL
-		pre_boss_shop = false
-		state = "shop"
-		save_campaign_checkpoint("shop")
+		if city_blocks_completed != 5 or city_route.size() != 5:
+			hq_dialogue_index = current_hq_lines().size()-1
+			campaign_progress_notice = "HQ handoff requires the completed Croatian Guardian."
+			return
+		show_city_map()
 	queue_redraw()
 
 
@@ -2693,13 +3293,14 @@ func begin_hq_sequence() -> void:
 	enemy_bullets.clear()
 	radial_bullets.clear()
 	fire_held = true
-	# Keep Croatia's level and backdrop throughout the HQ flight.
+	# Keep the completed region's level and backdrop throughout the HQ flight.
 	# Continue resumes the flight instead of jumping straight into level 26.
 	save_campaign_checkpoint("hq_flight")
 	queue_redraw()
 
 
 func begin_departure(destination: String) -> void:
+	if destination == "shop" and level <= 50 and not CITY_PROGRESS.completion_shop(self): return
 	# The transition starts only when all rewards have been collected or
 	# fallen offscreen. Save the destination BEFORE the ship flies away.
 	departure_destination = destination
@@ -2728,6 +3329,9 @@ func finish_shop_arrival() -> void:
 	elif departure_destination == "map":
 		show_city_map()
 	else:
+		if level <= 50 and not CITY_PROGRESS.completion_shop(self):
+			campaign_progress_notice = "Invalid completion Shop was blocked."
+			return
 		pre_boss_shop = false
 		state = "shop"
 		queue_redraw()
@@ -2751,6 +3355,9 @@ func begin_pre_boss_shop_wait() -> void:
 
 
 func open_pre_boss_shop() -> void:
+	if in_macedonia() and nm_shop_mode == "level" and nm_shop_prepared_level != level:
+		MAC_FLOW.open_level_shop(self)
+		return
 	# Shop after the last regular enemy and before the city guardian.
 	state = "shop"
 	pre_boss_shop = true
@@ -2783,21 +3390,172 @@ func begin_boss_intro() -> void:
 	queue_redraw()
 
 func launch_boss() -> void:
+	if level == 100: return # The final encounter owns its phased reveal.
+	if in_serbia() and not SERBIA.miniboss(level): return
 	boss_pending = false
 	boss_active = true
 	enemy_bullets.clear()
 	# Each liberated city has a stronger guardian; Zagreb is the final fight.
 	var boss_hp := 1000.0 if level == CROATIA_FINAL_LEVEL else (1500.0 if level == BOSNIA_FINAL_LEVEL else 200.0 + float(int(float(level - 1) / 5.0)) * 70.0)
-	boss = {"pos": Vector2(W / 2.0, 155.0), "prev_pos": Vector2(W / 2.0, 155.0), "hp": boss_hp, "max_hp": boss_hp, "direction": 1.0}
+	if in_serbia(): boss_hp = SERBIA.BOSS_HP[SERBIA.city(level,sr_route)]
+	elif in_macedonia(): boss_hp = [1100.0,1200.0,1250.0,2300.0][MACEDONIA.city(level,nm_route)]
+	boss = {"pos": Vector2(W / 2.0, maxf(155.0,175.0+boss_shield_axes().y)), "prev_pos": Vector2(W / 2.0, maxf(155.0,175.0+boss_shield_axes().y)), "hp": boss_hp, "max_hp": boss_hp, "direction": 1.0}
+	if in_serbia():
+		boss["name"] = SERBIA.BOSSES[SERBIA.city(level,sr_route)]
+		boss["city"] = SERBIA.city(level,sr_route)
+		boss["pos"].y = maxf(310,180+boss_shield_axes().y)
+		boss["prev_pos"] = boss["pos"]
+	elif in_macedonia():
+		boss["name"] = MACEDONIA.BOSSES[MACEDONIA.city(level,nm_route)]
+		boss["city"] = MACEDONIA.city(level,nm_route)
+		boss["pos"].y = maxf(330.0 if boss["city"] == 3 else 250.0,180.0+boss_shield_axes().y)
+		boss["prev_pos"] = boss["pos"]
 	boss_shield_max_hp = float(boss_hp) * BOSS_SHIELD_HP_RATIO
+	if level <= 50:
+		var route_slot := int((level-1)/5.0)
+		boss["city"] = city_route[route_slot] if route_slot < city_route.size() else -1
+		boss["city_name"] = city_name()
+		boss["name"] = "DROWNED KING" if level == 50 else city_name()
 	boss_shield_hp = boss_shield_max_hp
-	boss_shields = 4 if level == CROATIA_FINAL_LEVEL else 2
+	boss_shields = 2
 	boss_fire_clock = 1.4
 	spin_countdown = 0.0
 	spin_rotation = 0.0
 
 
+func update_scenery(delta: float) -> void:
+	if game_paused or debug_level_menu or debug_weapon_menu: return
+	if state not in ["playing","intermission","boss_intro","boss_rewards","shop_arrival","pre_boss_shop_wait","shop","podgorica_intro","brimstone_complete"]: return
+	scenery_time += maxf(0,delta)
+	if in_serbia(): SR_SCENERY.update(self,delta)
+	if in_macedonia():
+		var profile := Vector2i(MACEDONIA.city(level,nm_route),city_mission())
+		if profile != scenery_profile:
+			scenery_previous = scenery_profile
+			scenery_blend = 0.0 if scenery_profile.x == profile.x and profile.x >= 0 else 1.0
+			scenery_profile = profile
+		scenery_blend = minf(1,scenery_blend+maxf(0,delta))
+	if in_bosnia():
+		update_bosnia_background(delta)
+		if city_name() == "MOSTAR" or city_name() == "NEUM":
+			bg_scroll_near = fposmod(bg_scroll_near + BG_SPEED_NEAR * delta, 1560.0)
+		if city_name() == "NEUM":
+			update_neum_background(delta)
+		elif city_name() == "SARAJEVO":
+			update_sarajevo_background(delta)
+		elif city_name() == "BANJA LUKA":
+			update_banja_luka_background(delta)
+		elif city_name() == "TUZLA":
+			update_tuzla_background(delta)
+	elif city_name() == "ZADAR":
+		update_background(delta)
+	elif city_name() == "RIJEKA":
+		update_rijeka_background(delta)
+	elif city_name() == "SPLIT":
+		update_split_background(delta)
+	elif city_name() == "OSIJEK":
+		update_osijek_background(delta)
+	elif city_name() == "ZAGREB":
+		update_zagreb_background(delta)
+
+
+func draw_macedonia_scenery() -> void:
+	var profile := Vector2i(MACEDONIA.city(level,nm_route),city_mission())
+	if scenery_profile.x == profile.x and scenery_profile != profile:
+		MACEDONIA.draw_background(self,scenery_time,scenery_profile.x,1.0,scenery_profile.y)
+		return # The next update starts the crossfade at the same scroll phase.
+	if scenery_blend < 1 and scenery_previous.x == profile.x:
+		MACEDONIA.draw_background(self,scenery_time,profile.x,1.0,scenery_previous.y)
+		MACEDONIA.draw_background(self,scenery_time,profile.x,scenery_blend,profile.y)
+	else: MACEDONIA.draw_background(self,scenery_time,profile.x,1.0,profile.y)
+
+
+func draw_croatian_atmosphere() -> void:
+	# Slate atmospheric veil above scenery, below actors/HUD; no postprocess.
+	draw_rect(Rect2(0,0,W,H),Color(.055,.070,.095,.22))
+
+func draw_campaign_background() -> void:
+	if level == BRIMSTONE.LEVEL:
+		PODGORICA_ART.background(self,scenery_time)
+		return
+	if level >= 1 and level <= 25:
+		CROATIA_ENVIRONMENT.background(self,city_name())
+		CITY_DAMAGE.draw(self,city_name(),scenery_time)
+		return
+	if in_bosnia() and level != BRIMSTONE.LEVEL:
+		# Shipping raster terrain fills the responsive arena. Legacy gutter
+		# streaks were independent of water and appeared as floating dashes.
+		BOSNIA_ART.background(self,city_name())
+		CITY_DAMAGE.draw(self,city_name(),scenery_time)
+		return
+	if in_serbia():
+		SR_SCENERY.draw(self)
+		CITY_DAMAGE.draw(self,city_name(),scenery_time)
+		return
+	# City scenery was authored on a 720-wide canvas. Preserve every landmark's
+	# proportions, center that tile, then extend scrolling detail into side gutters.
+	if in_macedonia():
+		# Macedonian layers are seamless procedural meshes and tile natively in X.
+		# They can cover the full expanded view without distorting their landmarks.
+		draw_macedonia_scenery()
+		CITY_DAMAGE.draw(self,city_name(),scenery_time)
+		return
+	var expanded_width := W
+	var offset_x := (expanded_width-BASE_W)*0.5
+	var base := Color(.015,.045,.085)
+	if in_bosnia(): base = Color(.025,.10,.15)
+	elif level == BRIMSTONE.LEVEL: base = Color(.018,.045,.12)
+	else: base = Color(.025,.12,.19)
+	draw_rect(Rect2(0,0,expanded_width,H),base)
+	W = BASE_W
+	draw_set_transform(Vector2(offset_x,0))
+	if level == BRIMSTONE.LEVEL:
+		BRIMSTONE.draw_background(self,scenery_time)
+	elif in_bosnia():
+		match city_name():
+			"MOSTAR": draw_mostar_background()
+			"NEUM": draw_neum_background()
+			"SARAJEVO": draw_sarajevo_background()
+			"BANJA LUKA": draw_banja_luka_background()
+			"TUZLA": draw_tuzla_background()
+			_: draw_bosnia_stage_background()
+	else:
+		match city_name():
+			"ZADAR": draw_zadar_background()
+			"RIJEKA": draw_rijeka_background()
+			"SPLIT": draw_split_background()
+			"OSIJEK": draw_osijek_background()
+			_: draw_zagreb_background()
+	draw_set_transform(Vector2.ZERO)
+	W = expanded_width
+	if expanded_width > BASE_W:
+		var colors := [Color(.12,.46,.56,.18),Color(.22,.38,.56,.13),Color(.56,.38,.18,.12)]
+		var side_width := offset_x
+		for side in [Rect2(0,0,side_width,H),Rect2(offset_x+BASE_W,0,side_width,H)]:
+			for lane in range(7):
+				var y := fposmod(float(lane)*173.0+scenery_time*(19.0+float(lane%3)*8.0),H+100.0)-50.0
+				var x: float = side.position.x+18.0+float(lane%4)*maxf(24.0,(side_width-36.0)*0.25)
+				draw_line(Vector2(x,y),Vector2(x+side_width*.32,y-24.0),colors[lane%colors.size()],2.0,true)
+				draw_circle(Vector2(x+side_width*.32,y-24.0),2.0,colors[lane%colors.size()])
+
+	if level != BRIMSTONE.LEVEL: CITY_DAMAGE.draw(self,city_name(),scenery_time)
+	if not in_bosnia() and level != BRIMSTONE.LEVEL:
+		draw_croatian_atmosphere()
+
 func _process(delta: float) -> void:
+	update_window_tracking(delta)
+	sync_playfield_width()
+	if state == "cinematic_intro":
+		update_retro_music()
+		return
+	if is_instance_valid(debug_wipe):
+		debug_wipe.advance(delta)
+		debug_wipe.queue_redraw()
+	if debug_level_menu:
+		update_retro_music()
+		queue_redraw()
+		return
+	if FINALE.process(self,delta) or ORB_PROGRESS.process(self,delta) or SR_FLOW.process(self,delta) or MAC_FLOW.process(self,delta): return
 	if not ship_status_gameplay_active() or game_paused or debug_level_menu or debug_weapon_menu:
 		ship_status_open = false
 	update_retro_music()
@@ -2805,33 +3563,32 @@ func _process(delta: float) -> void:
 		menu_anim_time += delta
 		queue_redraw()
 		return
+	if state == "montenegro_travel":
+		if not game_paused:
+			montenegro_travel_elapsed = minf(BRIMSTONE.TRAVEL_SECONDS,montenegro_travel_elapsed+maxf(0.0,delta))
+			finish_montenegro_travel()
+		queue_redraw()
+		return # Do not forward excess frame time into the survival mission.
 	if debug_level_menu or debug_weapon_menu or game_paused:
 		queue_redraw()
 		return
+	update_scenery(delta)
+	if state == "brimstone_complete":
+		brimstone_completion_time += maxf(0.0,delta)
+		update_effects(delta)
+		if brimstone_completion_time >= COMBAT_PROGRESS.COMPLETION_SCREEN_SECONDS:
+			MAC_FLOW.begin_return(self)
+		queue_redraw()
+		return
+	if COMBAT_PROGRESS.process_completion(self,delta): return
+	if state == "playing" and brimstone_trial_stage == 1:
+		queue_redraw()
+		return
+	if state == "podgorica_intro":
+		update_podgorica_intro(delta)
+		queue_redraw()
+		return
 	
-	if state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait"]:
-		if in_bosnia():
-			update_bosnia_background(delta)
-			if city_name() == "MOSTAR" or city_name() == "NEUM":
-				bg_scroll_near = fposmod(bg_scroll_near + BG_SPEED_NEAR * delta, 1560.0)
-			if city_name() == "NEUM":
-				update_neum_background(delta)
-			elif city_name() == "SARAJEVO":
-				update_sarajevo_background(delta)
-			elif city_name() == "BANJA LUKA":
-				update_banja_luka_background(delta)
-			elif city_name() == "TUZLA":
-				update_tuzla_background(delta)
-		elif city_name() == "ZADAR":
-			update_background(delta)
-		elif city_name() == "RIJEKA":
-			update_rijeka_background(delta)
-		elif city_name() == "SPLIT":
-			update_split_background(delta)
-		elif city_name() == "OSIJEK":
-			update_osijek_background(delta)
-		elif city_name() == "ZAGREB":
-			update_zagreb_background(delta)
 
 
 	if state == "mission_briefing":
@@ -2841,7 +3598,7 @@ func _process(delta: float) -> void:
 		city_flight_time += delta
 		if city_flight_time >= CITY_FLIGHT_SECONDS:
 			level = (city_route.size() - 1) * 5 + 1
-			start_level()
+			enter_level()
 		queue_redraw()
 		return
 	if state == "city_select":
@@ -2868,7 +3625,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		return
 	if state == "shop_arrival":
-		var flight_duration: float = HQ_FLIGHT_SECONDS if departure_destination == "hq" else SHOP_ARRIVAL_SECONDS
+		var flight_duration: float = hq_flight_seconds() if departure_destination == "hq" else SHOP_ARRIVAL_SECONDS
 		shop_arrival_elapsed = minf(flight_duration, shop_arrival_elapsed + delta)
 		update_effects(delta)
 		if shop_arrival_elapsed >= flight_duration:
@@ -2918,11 +3675,20 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		return
 	if state != "playing":
-		if state in ["gameover", "victory"]:
+		if state in ["gameover", "victory", "brimstone_complete"]:
 			update_effects(delta)
 		queue_redraw()
 		return
 	level_time += delta
+	if level == BRIMSTONE.LEVEL:
+		level_time = minf(level_time, BRIMSTONE.DURATION)
+		if lives <= 0:
+			finish_run(false)
+			return
+		if level_time >= BRIMSTONE.DURATION and brimstone_trial_stage == 0:
+			complete_survival()
+			return
+	update_brimstone_skill(delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
 	if ability_time > 0.0:
 		ability_time = maxf(0.0, ability_time - delta)
@@ -2930,10 +3696,16 @@ func _process(delta: float) -> void:
 			ability_cooldown = ABILITY_COOLDOWN
 	elif ability_cooldown > 0.0:
 		ability_cooldown = maxf(0.0, ability_cooldown - delta)
-	if waves_spawned < waves_for_level() and level_time >= float(waves_spawned) * WAVE_DELAY:
+	if level == BRIMSTONE.LEVEL:
+		update_survival_director(delta)
+	elif waves_spawned < waves_for_level() and level_time >= float(waves_spawned) * WAVE_DELAY:
 		spawn_wave()
 	update_player(delta)
 	update_enemies(delta)
+	if level == BRIMSTONE.LEVEL and brimstone_trial_stage == 0:
+		for i in range(enemies.size() - 1, -1, -1):
+			if float(enemies[i]["age"]) > float(enemies[i].get("horde_retreat",BRIMSTONE.RETREAT_SECONDS))+6.0:
+				enemies.remove_at(i)
 	update_boss(delta)
 	update_bullets(delta)
 	update_pickups(delta)
@@ -2941,6 +3713,8 @@ func _process(delta: float) -> void:
 	update_effects(delta)
 	if lives <= 0:
 		finish_run(false)
+	elif level == BRIMSTONE.LEVEL:
+		if brimstone_trial_stage == 2 and brimstone_trial_remaining == 0: complete_survival()
 	elif boss_active and boss.is_empty():
 		# Boss victory takes precedence. Never wait for a stale wave or enemy
 		# counter after the guardian has been defeated.
@@ -2963,15 +3737,22 @@ func update_player(delta: float) -> void:
 	if key_down(1):
 		move += 1.0
 	player_x = clampf(player_x + clampf(move, -1.0, 1.0) * (BASE_SPEED + speed_level * SPEED_STEP) * delta, 28.0, W - 28.0)
-	fire_clock = maxf(0.0, fire_clock - delta)
-	arc_lightning_cooldown = maxf(0.0, arc_lightning_cooldown - delta)
 	var pressed := key_down(2) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var automatic_plasma := (plasma_cannon_active and nm_weapon == 0) or FINALE.installed(self)
+	var continuing_plasma := automatic_plasma and pressed and fire_held and fire_clock > 0
+	fire_clock -= delta
+	if not continuing_plasma: fire_clock = maxf(0,fire_clock)
+	arc_lightning_cooldown = maxf(0.0, arc_lightning_cooldown - delta)
 	# Shooting remains available between levels; bullets are updated even
 	# while the next wave has not started. Boss announcements stay non-combat.
-	# Keep edge-triggered shots: holding the key does not repeat volleys.
-	if (state == "playing" or state == "intermission" or state == "boss_rewards") and pressed and not fire_held and fire_clock <= 0.0:
+	# Plasma and Arc repeat; other primaries retain their established trigger.
+	var automatic_arc := arc_lightning_owned and not plasma_cannon_active and nm_weapon == 0
+	if state in ["playing","intermission","boss_rewards"] and lives > 0 and not game_paused and not debug_level_menu and not debug_weapon_menu and pressed and (not fire_held or automatic_arc or automatic_plasma) and fire_clock <= (0.000001 if automatic_plasma else 0.0):
 		if fire_weapon():
-			fire_clock = maxf(0.12, 0.34 - rate_level * 0.05) / (0.6 if plasma_cannon_active else 1.0)
+			var interval := maxf(0.12, 0.34 - rate_level * 0.05) / (0.8 if automatic_plasma else 1.0)
+			# Carry only normal sub-frame overshoot during a held Plasma stream.
+			# Long frames/idle/capacity stalls never schedule a catch-up volley.
+			fire_clock = interval+(minf(0,fire_clock) if continuing_plasma and delta < interval else 0.0)
 	fire_held = pressed
 
 func weapon_projectile_color() -> Color:
@@ -2992,20 +3773,20 @@ func add_player_bullet(offset_x: float, angle_degrees: float) -> void:
 
 func add_arc_flash(at: Vector2) -> void:
 	# Cosmetic-only hit pulse; physics and damage are unchanged.
-	arc_lightning_effects.append({"from": at + Vector2(0.0, 17.0), "to": at, "time": 0.23, "impact": true})
+	arc_lightning_effects.append({"from": at + Vector2(0.0, 17.0), "to": at, "time": ARC_PULSE_SECONDS, "duration":ARC_PULSE_SECONDS, "impact": true})
 
 
 func draw_arc_burst(at: Vector2, opacity: float) -> void:
-	draw_circle(at, 23.0, Color(0.12, 0.49, 1.0, opacity * 0.18))
-	draw_circle(at, 10.0, Color(0.50, 0.88, 1.0, opacity * 0.45))
-	draw_circle(at, 4.0, Color(1.0, 1.0, 1.0, opacity))
+	draw_circle(at, 13.0, Color(0.12, 0.49, 1.0, opacity * 0.18))
+	draw_circle(at, 5.0, Color(0.50, 0.88, 1.0, opacity * 0.45))
+	draw_circle(at, 2.5, Color(1.0, 1.0, 1.0, opacity))
 	for ray in range(6):
 		var angle: float = float(ray) * TAU / 6.0 + level_time * 5.0
 		var ray_dir := Vector2(cos(angle), sin(angle))
 		draw_line(at + ray_dir * 10.0, at + ray_dir * (20.0 + 4.0 * sin(level_time * 25.0 + float(ray))), Color(0.60, 0.90, 1.0, opacity * 0.8), 2.0, true)
 
 
-func draw_arc_zap(start: Vector2, finish: Vector2, opacity: float, zap_seed: float) -> void:
+func draw_arc_zap(start: Vector2, finish: Vector2, opacity: float, zap_seed: float, fire_coating: bool = false) -> void:
 	var delta_zap := finish - start
 	if delta_zap.length_squared() < 1.0:
 		draw_arc_burst(finish, opacity)
@@ -3013,43 +3794,69 @@ func draw_arc_zap(start: Vector2, finish: Vector2, opacity: float, zap_seed: flo
 	var lateral := Vector2(-delta_zap.y, delta_zap.x).normalized()
 	var points := PackedVector2Array()
 	var flicker: float = floor(level_time * 32.0)
-	for step in range(13):
-		var t: float = float(step) / 12.0
+	var segments := clampi(int(delta_zap.length()/24),8,28)
+	for step in range(segments+1):
+		var t: float = float(step) / segments
 		var wander: float = sin(float(step) * 8.73 + zap_seed * 0.17 + flicker * 2.17) * 11.0
-		if step == 0 or step == 12:
+		if step == 0 or step == segments:
 			wander = 0.0
 		points.append(start.lerp(finish, t) + lateral * wander)
-	draw_polyline(points, Color(0.08, 0.30, 1.0, opacity * 0.28), 23.0, true)
-	draw_polyline(points, Color(0.16, 0.60, 1.0, opacity * 0.68), 11.0, true)
-	draw_polyline(points, Color(0.54, 0.94, 1.0, opacity), 5.0, true)
-	draw_polyline(points, Color(1.0, 1.0, 1.0, opacity), 2.0, true)
+	draw_polyline(points, Color(.43,.14,1.0,opacity*.10), 10.0, true)
+	draw_polyline(points, Color(.12,.42,1.0,opacity*.30), 6.0, true)
+	draw_polyline(points, Color(.4,.9,1,opacity), 2.8, true)
+	draw_polyline(points, Color(1.0, 1.0, 1.0, opacity), 1.3, true)
+	if fire_coating:
+		for index in range(2,points.size()-1,4):
+			var ember: Vector2 = points[index]
+			draw_line(ember,ember+Vector2(sin(zap_seed+index)*5,8),Color(1,.38,.08,opacity*.8),2,true)
+			draw_circle(ember,1.8,Color(1,.8,.24,opacity))
 	# Two flickering secondary branches create an electric silhouette, not a laser.
 	for branch in range(2):
 		var progress: float = 0.33 + float(branch) * 0.34
 		var pivot: Vector2 = start.lerp(finish, progress)
 		var sign_dir: float = -1.0 if branch == 0 else 1.0
 		var tip: Vector2 = pivot + lateral * sign_dir * (23.0 + 7.0 * sin(flicker + float(branch))) + delta_zap.normalized() * 10.0
-		draw_line(pivot, tip, Color(0.54, 0.89, 1.0, opacity * 0.7), 2.0, true)
+		var fork := PackedVector2Array([pivot,pivot.lerp(tip,.45)+lateral*3,tip,tip+delta_zap.normalized()*8-lateral*sign_dir*4])
+		draw_polyline(fork,Color(.28,.72,1,opacity*.22),3.5,true)
+		draw_polyline(fork,Color(.72,.96,1,opacity*.85),1.15,true)
 
 
 func fire_weapon() -> bool:
+	if FINALE.installed(self): return FINALE.fire(self)
+	if FINALE.protected(self): return false
+	var before := player_bullets.size()
+	var fired := fire_weapon_pattern()
+	if fired and brimstone_active and brimstone_time > 0.0:
+		for i in range(before, player_bullets.size()):
+			player_bullets[i]["brimstone"] = true # Immutable per-shot enhancement snapshot.
+	if fired:
+		for i in range(before,player_bullets.size()):
+			if player_bullets[i].get("arc_pulse",false): resolve_arc_pulse(player_bullets[i])
+	return fired
+
+func fire_weapon_pattern() -> bool:
+	if state.begins_with("nm_"): return false
+	if state in ["montenegro_travel", "podgorica_intro"]:
+		return false
 	# Every projectile uses one slot, regardless of the equipped weapon.
 	# Reserve room for the whole volley before creating shots or consuming cooldowns.
-	var volley_size: int = 1 if plasma_cannon_active or arc_lightning_owned else (3 if damage_level >= 6 else (2 if damage_level >= 3 else 1))
+	var volley_size: int = 1 if nm_weapon > 0 or plasma_cannon_active or arc_lightning_owned else (3 if damage_level >= 6 else (2 if damage_level >= 3 else 1))
 	if player_bullets.size() + volley_size > 5 + extra_bullet_level:
 		return false
+	if nm_weapon > 0: return MAC_COMBAT.fire_weapon(self)
 	if plasma_cannon_active:
 		plasma_shot_sequence += 1
-		player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2(0.0, -BULLET_SPEED * 1.65), "plasma": true, "plasma_id": plasma_shot_sequence, "pierces": 0,
-			"damage": 12.0, "boss_damage": 12.0, "armor_damage": 3})
+		player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2(0.0, -BULLET_SPEED * 4.95), "plasma": true, "plasma_id": plasma_shot_sequence, "pierces": 0,
+			"damage": 21.6, "boss_damage": 21.6, "armor_damage": 3})
 		play_arcade_sfx("shoot")
 		return true
 	# Arc Lightning replaces Single/Double/Triple while equipped.
 	if arc_lightning_owned:
 		if arc_lightning_cooldown <= 0.0:
-			player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2(0.0, -BULLET_SPEED * 0.85), "color": Color(0.60, 0.90, 1.0), "arc": true,
+			arc_pulse_serial += 1
+			player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2.ZERO, "arc": true,"arc_pulse":true,"age":0.0,"seed":float(arc_pulse_serial)*137.73,
 				"damage": 8.0, "boss_damage": 8.0, "armor_damage": 2})
-			arc_lightning_cooldown = ARC_LIGHTNING_COOLDOWN
+			arc_lightning_cooldown = ARC_LIGHTNING_COOLDOWN * maxf(0.12,0.34-rate_level*0.05)/0.34
 			play_arcade_sfx("shoot")
 			return true
 		return false
@@ -3071,6 +3878,7 @@ func fire_weapon() -> bool:
 	return true
 
 func weapon_label() -> String:
+	if nm_weapon > 0: return "TESLA RESONATOR" if nm_weapon == 1 else "ABYSSAL PRISM"
 	if plasma_cannon_active:
 		return "PLASMA CANNON"
 	if arc_lightning_owned:
@@ -3089,23 +3897,36 @@ func next_weapon_label() -> String:
 	return "Double at %d/3" % damage_level
 
 func update_enemies(delta: float) -> void:
+	if in_serbia():
+		if not boss_active: SR_COMBAT.update_enemies(self,delta)
+		return
 	if boss_active:
 		return
+	if in_macedonia(): MAC_COMBAT.admit_formation(self)
 	for i in range(enemies.size()):
+		if enemies[i].get("nm_waiting",false): continue
 		move_enemy(enemies[i], delta)
+		if in_macedonia(): MAC_COMBAT.update_telegraph(self,enemies[i],delta)
 	enemy_fire_clock -= delta
 	if enemy_fire_clock <= 0.0 and not enemies.is_empty():
 		# Attack only after a unit is clearly on screen: no invisible off-screen fire.
 		var candidates: Array[Dictionary] = []
 		for enemy in enemies:
 			var enemy_position: Vector2 = enemy["pos"]
-			if enemy_position.x > 40.0 and enemy_position.x < W - 40.0 and enemy_position.y > 110.0:
+			if enemy_position.x > 40.0 and enemy_position.x < W - 40.0 and enemy_position.y > 110.0 and not (in_macedonia() and int(enemy["kind"]) == 9):
 				candidates.append(enemy)
 		if not candidates.is_empty():
 			var attacker: Dictionary = candidates.pick_random()
-			var source: Vector2 = attacker["pos"] + Vector2(0, 25)
 			var kind: int = int(attacker["kind"])
-			if in_bosnia():
+			var source: Vector2 = attacker["pos"] + Vector2(0,25) * ENEMY_VISUALS.scale_for(kind,is_croatian_tank(attacker))
+			if level == BRIMSTONE.LEVEL and not survival_pattern_allowed(source,kind):
+				enemy_fire_clock = 0.25
+				return # Defer the whole normal pattern; never delete visible shots.
+			if in_macedonia():
+				if not attacker.get("nm_fire_pending",false):
+					attacker["nm_fire_warning"] = .32
+					attacker["nm_fire_pending"] = true
+			elif in_bosnia() and (level != BRIMSTONE.LEVEL or kind >= 3):
 				fire_bosnia_enemy_pattern(source, kind)
 			elif level <= 5:
 				enemy_bullets.append(source)
@@ -3113,25 +3934,40 @@ func update_enemies(delta: float) -> void:
 					enemy_bullets.append(source + Vector2(22, 0))
 			else:
 				fire_advanced_enemy_pattern(source, kind)
-		enemy_fire_clock = maxf(REGULAR_ENEMY_FIRE_MIN, 1.85 - float(level) * 0.055)
+		enemy_fire_clock = (maxf(.65,1.3-city_mission()*.08-int(float(level-52)/5)*.08) if in_macedonia() else survival_fire_interval()) if level >= BRIMSTONE.LEVEL else maxf(REGULAR_ENEMY_FIRE_MIN, 1.85 - float(level) * 0.055)
+
+func survival_pattern_allowed(origin: Vector2, kind: int) -> bool:
+	if level != BRIMSTONE.LEVEL: return true
+	var offsets: Array = [-17.0,17.0] if kind == 4 else ([-24.0,0.0,24.0] if kind == 5 else [0.0])
+	if radial_bullets.size()+enemy_bullets.size()+offsets.size() > BRIMSTONE.MAX_PROJECTILES: return false
+	var xs: Array = []
+	for shot in radial_bullets:
+		if Vector2(shot["pos"]).y <= PLAYER_Y+28: xs.append(Vector2(shot["pos"]).x)
+	for shot in enemy_bullets:
+		if shot.y <= PLAYER_Y+28: xs.append(shot.x)
+	for offset in offsets: xs.append(origin.x+float(offset))
+	var gap := BRIMSTONE.dodge_gap(xs)
+	return gap.y-gap.x >= BRIMSTONE.MIN_DODGE_GAP
 
 func launch_enemy_shot(origin: Vector2, velocity: Vector2, tint: Color) -> void:
 	radial_bullets.append({"pos": origin, "velocity": velocity * REGULAR_ENEMY_PROJECTILE_SPEED_FACTOR, "color": tint})
 
 func fire_bosnia_enemy_pattern(origin: Vector2, kind: int) -> void:
+	if not survival_pattern_allowed(origin,kind): return
 	# All regular enemy shots travel straight down; never track the player.
 	match kind:
 		3: # Lancer: one quick turquoise shot.
 			launch_enemy_shot(origin, Vector2(0.0, 295.0), Color(0.30, 0.98, 0.89))
 		4: # Colossus: two slow parallel coral shots.
 			for offset_x in [-17.0, 17.0]:
-				launch_enemy_shot(origin + Vector2(offset_x, 0.0), Vector2(0.0, 200.0), Color(1.0, 0.55, 0.32))
+				launch_enemy_shot(origin + Vector2(offset_x, 0.0) * ENEMY_VISUALS.scale_for(kind,true), Vector2(0.0, 200.0), Color(1.0, 0.55, 0.32))
 		5: # Siren: three parallel violet shots.
 			for offset_x in [-24.0, 0.0, 24.0]:
-				launch_enemy_shot(origin + Vector2(offset_x, 0.0), Vector2(0.0, 255.0), Color(0.80, 0.45, 1.0))
+				launch_enemy_shot(origin + Vector2(offset_x, 0.0) * ENEMY_VISUALS.scale_for(kind), Vector2(0.0, 255.0), Color(0.80, 0.45, 1.0))
 
 
 func fire_advanced_enemy_pattern(origin: Vector2, kind: int) -> void:
+	if not survival_pattern_allowed(origin,kind): return
 	# Croatia's ordinary enemies also shoot vertically, not toward the ship.
 	var speed: float = minf(360.0, 270.0 + float(level - 6) * 5.0)
 	var color: Color = Color(0.65, 0.85, 1.0)
@@ -3146,17 +3982,24 @@ func fire_advanced_enemy_pattern(origin: Vector2, kind: int) -> void:
 
 
 func update_boss(delta: float) -> void:
+	if in_serbia():
+		if boss_active: SR_COMBAT.update_boss(self,delta)
+		return
+	if in_macedonia() and boss_active:
+		MAC_COMBAT.update_boss(self,delta)
+		return
 	if not boss_active or boss.is_empty():
 		return
 	var pos: Vector2 = boss["pos"]
 	boss["prev_pos"] = pos
 	var direction: float = boss["direction"]
 	pos.x += direction * ((135.0 if boss_phase == 1 else 195.0) if level == CROATIA_FINAL_LEVEL else (100.0 if boss_phase == 1 else 165.0)) * delta
-	if pos.x >= W - 110.0 or pos.x <= 110.0:
+	var margin := BOSS_VISUALS.movement_margin(self)
+	if pos.x >= W - margin or pos.x <= margin:
 		direction *= -1.0
-	pos.x = clampf(pos.x, 110.0, W - 110.0)
-	# Boss dives toward the player while winding up the radial attack.
-	pos.y = move_toward(pos.y, 395.0 if spin_countdown > 0.0 else 155.0, 230.0 * delta)
+	pos.x = clampf(pos.x, margin, W - margin)
+	# Boss dives toward the player during the existing barrage preparation.
+	pos.y = move_toward(pos.y, maxf(395.0,175.0+boss_shield_axes().y) if spin_countdown > 0.0 else maxf(155.0,175.0+boss_shield_axes().y), 230.0 * delta)
 	boss["pos"] = pos
 	boss["direction"] = direction
 	# Let every previously fired red projectile reach the player or leave the
@@ -3200,21 +4043,21 @@ func update_boss(delta: float) -> void:
 		if drowned_waves_remaining <= 0:
 			boss_fire_clock = maxf(boss_fire_clock, 1.6)
 		return
-	# 360-degree spin telegraph. The radial barrage is released when the rotation ends.
+	# Keep the preparation animation/timer; lieutenants now release a downward fan.
 	if spin_countdown > 0.0:
 		spin_rotation += TAU * delta / SPIN_WARNING
 		spin_countdown = maxf(0.0, spin_countdown - delta)
 		if spin_countdown == 0.0:
 			fire_radial_barrage(pos)
 		return
-	# Rotate through spread, 360 spin, aimed shot: spin happens every 3 attacks.
+	# Existing spread / prepared barrage / aimed-shot cadence is unchanged.
 	var previous_warning := boss_warning_time
 	boss_warning_time = maxf(0.0, boss_warning_time - delta)
 	if previous_warning > 0.0 and boss_warning_time <= 0.0:
 		# Final Guardian: a single telegraphed red projectile; lieutenants retain three.
 		var aimed_lanes := [0] if level == CROATIA_FINAL_LEVEL else ([-1, 1] if in_bosnia() else [-1, 0, 1])
 		for lane in aimed_lanes:
-			enemy_bullets.append(Vector2(boss_warning_x + lane * 22.0, pos.y + 38.0))
+			enemy_bullets.append(Vector2(boss_warning_x + lane * MINIBOSS_ATTACKS.spacing(self,22.0), boss_attack_origin(Vector2(0,38)).y))
 	if boss_fire_clock <= 0.0:
 		if level == CROATIA_FINAL_LEVEL and boss_attack_index % 4 == 3:
 			# Never erase a red shot in mid-flight just because Storm is next.
@@ -3227,7 +4070,7 @@ func update_boss(delta: float) -> void:
 			# Final Guardian fires three red shots, instead of five.
 			var spread_lanes := [-1, 0, 1] if level == CROATIA_FINAL_LEVEL else ([-1, 0, 1] if in_bosnia() else [-2, -1, 0, 1, 2])
 			for lane in spread_lanes:
-				enemy_bullets.append(pos + Vector2(lane * 42.0, 38.0))
+				enemy_bullets.append(boss_attack_origin(Vector2(lane * MINIBOSS_ATTACKS.spacing(self,42.0), 38.0)))
 		elif boss_attack_index % 3 == 2:
 			boss_warning_x = player_x
 			boss_warning_time = 0.7
@@ -3246,7 +4089,7 @@ func update_boss(delta: float) -> void:
 				else:
 					spin_countdown = SPIN_WARNING
 					spin_rotation = 0.0
-					# The lieutenant's radial volley begins after the warning.
+					# The lieutenant's directional volley begins after the warning.
 		boss_attack_index += 1
 		boss_fire_clock = (1.20 if boss_phase == 1 else 0.98) if level == CROATIA_FINAL_LEVEL else ((2.15 if boss_phase == 1 else 1.75) if in_bosnia() else (1.5 if boss_phase == 1 else 1.2))
 	if boss_phase == 1 and float(boss["hp"]) <= float(boss["max_hp"]) * 0.475:
@@ -3254,8 +4097,10 @@ func update_boss(delta: float) -> void:
 
 func begin_adriatic_storm() -> void:
 	# The safe lane is two columns away from the player: reachable after warning.
-	var player_lane := clampi(int(round((player_x - 40.0) / 80.0)), 0, 8)
-	storm_safe_lane = clampi(player_lane + (2 if player_lane <= 4 else -2), 0, 8)
+	var lanes := maxi(1,int(ceil(W/80.0)))
+	var lane_width := W/float(lanes)
+	var player_lane := clampi(int(player_x/lane_width),0,lanes-1)
+	storm_safe_lane = clampi(player_lane+(2 if player_lane < lanes/2 else -2),0,lanes-1)
 	# Any earlier red shots have already finished before reaching this method.
 	# Clearing here made red bullets suddenly vanish halfway down the screen.
 	# No leftover aimed-warning volley during the Adriatic Storm telegraph.
@@ -3273,13 +4118,15 @@ func fire_adriatic_storm_pulse() -> void:
 	# Solid curtain of close-spaced bullets, with ONE intentionally open corridor.
 	# The 16px horizontal spacing is smaller than the player's 52px collision diameter.
 	# This prevents the player from squeezing through any other part of the wall.
-	var safe_x := 40.0 + float(storm_safe_lane) * 80.0
-	for column in range(45):
-		var bullet_x := 8.0 + float(column) * STORM_BULLET_SPACING
+	var lanes := maxi(1,int(ceil(W/80.0)))
+	var safe_x := (float(storm_safe_lane)+.5)*W/float(lanes)
+	var columns := int(ceil(W/STORM_BULLET_SPACING))
+	for column in range(columns+1):
+		var bullet_x := W*float(column)/float(columns)
 		if absf(bullet_x - safe_x) < STORM_SAFE_HALF_WIDTH:
 			continue
 		radial_bullets.append({
-			"pos": Vector2(bullet_x, 195.0),
+			"pos": Vector2(bullet_x, boss_attack_origin(Vector2(0,38)).y),
 			"velocity": Vector2(0.0, 420.0),
 			"color": Color(0.42, 0.85, 1.0)
 		})
@@ -3288,18 +4135,22 @@ func fire_adriatic_storm_pulse() -> void:
 func fire_drowned_horizontal_wave() -> void:
 	# A horizontal row with one safe opening, descending toward the player.
 	var safe_center: float = clampf(player_x + randf_range(-85.0, 85.0), 100.0, W - 100.0)
-	for column in range(int(W / DROWNED_WAVE_SPACING) + 1):
-		var bullet_x: float = float(column) * DROWNED_WAVE_SPACING
+	var columns := int(ceil(W/DROWNED_WAVE_SPACING))
+	for column in range(columns+1):
+		var bullet_x := W*float(column)/float(columns)
 		if absf(bullet_x - safe_center) <= DROWNED_WAVE_GAP_HALF_WIDTH:
 			continue
 		radial_bullets.append({
-			"pos": Vector2(bullet_x, 235.0),
+			"pos": Vector2(bullet_x, boss_attack_origin(Vector2(0,55)).y),
 			"velocity": Vector2(0.0, 335.0 if boss_phase == 1 else 385.0),
 			"color": Color(0.13, 0.75, 1.0)
 		})
 
 
 func fire_radial_barrage(origin: Vector2) -> void:
+	if MINIBOSS_ATTACKS.applies(self):
+		MINIBOSS_ATTACKS.fire(self,origin)
+		return
 	# 360-degree ring with two deliberate, wider dodge corridors.
 	# Aim one corridor near the player and offset another to provide a choice.
 	var aimed_angle := (Vector2(player_x, PLAYER_Y) - origin).angle()
@@ -3335,6 +4186,7 @@ func swept_hit_fraction(from_pos: Vector2, to_pos: Vector2, target_before: Vecto
 func award_enemy_kill(index: int) -> void:
 	if index < 0 or index >= enemies.size():
 		return
+	COMBAT_PROGRESS.credit(self,enemies[index])
 	play_arcade_sfx("destroy")
 	var enemy_pos: Vector2 = enemies[index]["pos"]
 	var defeated_kind: int = int(enemies[index]["kind"])
@@ -3343,27 +4195,33 @@ func award_enemy_kill(index: int) -> void:
 	kills += 1
 	total_kills += 1
 	try_drop_double_shot(enemy_pos)
-	score += (int(BOSNIA_ENEMY_STATS[defeated_kind]["score"]) if defeated_kind >= 3 else 100) * score_multiplier()
+	score += (int(SERBIA.STATS[defeated_kind]["score"]) if defeated_kind >= 10 else (int(MACEDONIA.ENEMY_STATS[defeated_kind]["score"]) if defeated_kind >= 6 else (int(BOSNIA_ENEMY_STATS[defeated_kind]["score"]) if defeated_kind >= 3 else 100))) * score_multiplier()
 	if total_kills % 30 == 0:
 		drop_score_multiplier(enemy_pos)
-	scrap += int(BOSNIA_ENEMY_STATS[defeated_kind]["scrap"]) if defeated_kind >= 3 else 12
-	if randf() < 0.85:
+	scrap += int(SERBIA.STATS[defeated_kind]["scrap"]) if defeated_kind >= 10 else int(MACEDONIA.ENEMY_STATS[defeated_kind]["scrap"]) if defeated_kind >= 6 else (int(BOSNIA_ENEMY_STATS[defeated_kind]["scrap"]) if defeated_kind >= 3 else 12)
+	var region_density := CAMPAIGN_DENSITY.CROATIA_MULTIPLIER
+	if level == BRIMSTONE.LEVEL: region_density = CAMPAIGN_DENSITY.MONTENEGRO_MULTIPLIER
+	elif in_bosnia(): region_density = CAMPAIGN_DENSITY.BOSNIA_MULTIPLIER
+	elif in_serbia(): region_density = CAMPAIGN_DENSITY.SERBIA_MULTIPLIER
+	elif in_macedonia(): region_density = CAMPAIGN_DENSITY.MACEDONIA_MULTIPLIER
+	if randf() < CAMPAIGN_DENSITY.scrap_pickup_chance(region_density):
 		drop_scrap(enemy_pos, 1)
 
 
 func spawn_enemy_destruction(enemy: Dictionary, boss_enemy: bool = false) -> void:
+	CACHED_COMBAT_ART.prepare()
 	# One entry point for deaths; no gameplay RNG and no live enemy retained.
 	var pos: Vector2 = enemy["pos"]
+	var kind := int(enemy.get("kind", 0))
 	if not boss_enemy and has_reactive_armor(enemy):
 		# Armor damage already detached the lost plates and spawned impact sparks.
 		# Reuse its final burst/shards instead of adding a second explosion.
-		spawn_reactive_armor_destruction(pos, is_croatian_tank(enemy))
-		return
-	var kind := int(enemy.get("kind", 0))
+		spawn_reactive_armor_destruction(pos, is_croatian_tank(enemy),int(enemy["kind"]) in [7,11], ENEMY_VISUALS.scale_for(kind,is_croatian_tank(enemy)))
+		if not int(enemy["kind"]) in [7,11]: return
 	var colors := [Color(0.2, 0.7, 0.95), Color(1.0, 0.32, 0.2), Color(0.48, 0.91, 0.18),
 		Color(0.12, 0.8, 0.78), Color(1.0, 0.5, 0.25), Color(0.85, 0.4, 1.0)]
 	var tint: Color = colors[clampi(kind, 0, colors.size() - 1)]
-	var effect_scale := 1.0
+	var effect_scale := 1.0 if boss_enemy else ENEMY_VISUALS.scale_for(kind,is_croatian_tank(enemy))
 	if boss_enemy:
 		effect_scale = 3.0 if level in [CROATIA_FINAL_LEVEL, BOSNIA_FINAL_LEVEL] else 2.0
 		if in_bosnia():
@@ -3373,10 +4231,29 @@ func spawn_enemy_destruction(enemy: Dictionary, boss_enemy: bool = false) -> voi
 		else:
 			tint = {"ZADAR": Color(0.14, 0.58, 0.61), "RIJEKA": Color(0.37, 0.48, 0.68),
 				"SPLIT": Color(0.70, 0.38, 0.22), "OSIJEK": Color(0.32, 0.59, 0.23)}.get(city_name(), Color(0.12, 0.48, 0.51))
-	destruction_effects.append({"pos": pos, "time": 1.1 if boss_enemy else 0.65,
-		"duration": 1.1 if boss_enemy else 0.65, "scale": effect_scale,
-		"color": tint, "pieces": 12 if boss_enemy else 8, "seed": pos.x * 0.013 + pos.y * 0.017 + float(kind)})
-	while destruction_effects.size() > MAX_DESTRUCTION_EFFECTS:
+		if in_macedonia():
+			var id := MACEDONIA.city(level,nm_route)
+			effect_scale = 3.7 if id == 3 else 2.3
+			tint = [Color(.76,.48,.22),Color(.52,.30,.73),Color(.60,.27,.48),Color(.95,.63,.23)][id]
+	elif kind >= 6 and kind <= 9: tint = [Color(.18,.65,.68),Color(.75,.48,.22),Color(.63,.37,.76),Color(.62,.30,.70)][kind-6]
+	elif kind >= 10: tint = [Color(.2,.7,.73),Color(.76,.61,.3),Color(.8,.42,.32),Color(.6,.45,.84)][clampi(kind-10,0,3)]
+	if boss_enemy and in_serbia(): tint = [Color(.72,.60,.34),Color(.2,.68,.88),Color(.94,.43,.22)][SERBIA.city(level,sr_route)]
+	if boss_enemy:
+		# Final shockwave diameter follows the hull width, capped independently
+		# of sprite scale so tall bosses cannot obscure the entire arena.
+		effect_scale = minf(3.0,W*float(BOSS_VISUALS.profile(self).fraction)/140.0)
+	var debris := 4 if level >= BRIMSTONE.LEVEL and enemies.size()+destruction_effects.size() > 32 else 8
+	var lifetime := 1.45 if boss_enemy and level == MACEDONIA.LAST else (1.1 if boss_enemy else .65)
+	destruction_effects.append({"pos": pos, "time": lifetime,
+		"duration": lifetime, "scale": effect_scale,
+		"color": tint, "pieces": (18 if level == MACEDONIA.LAST else 12) if boss_enemy else debris, "seed": pos.x * 0.013 + pos.y * 0.017 + float(kind)})
+	if boss_enemy: MINIBOSS_ART.tag_death(self,destruction_effects.back())
+	if not boss_enemy:
+		var effect: Dictionary = destruction_effects.back()
+		effect["directions"] = PackedVector2Array()
+		for piece in range(int(effect.pieces)): effect.directions.append(Vector2.from_angle(piece*TAU/int(effect.pieces)+float(effect.seed)))
+	if not boss_enemy and kind in [10,12,13]: destruction_effects.back()["sr_kind"] = kind
+	while destruction_effects.size() > (72 if level == BRIMSTONE.LEVEL else MAX_DESTRUCTION_EFFECTS):
 		destruction_effects.pop_front()
 
 
@@ -3388,6 +4265,9 @@ func update_destruction_effects(delta: float) -> void:
 
 
 func draw_destruction_burst(pos: Vector2, fade: float, effect_scale: float, glow: Color, rim: Color) -> void:
+	if not boss_active and not FINALE.active(self):
+		CACHED_COMBAT_ART.burst(self,pos,fade,effect_scale,glow,rim)
+		return
 	var radius := (18.0 + (1.0 - fade) * 52.0) * effect_scale
 	draw_circle(pos, radius * 0.7, Color(glow.r, glow.g, glow.b, fade * fade * 0.35))
 	draw_arc(pos, radius, 0.0, TAU, 40, Color(rim.r, rim.g, rim.b, fade), (4.0 * fade + 1.0) * effect_scale, true)
@@ -3396,6 +4276,13 @@ func draw_destruction_burst(pos: Vector2, fade: float, effect_scale: float, glow
 
 func draw_enemy_destructions() -> void:
 	for effect in destruction_effects:
+		if effect.has("miniboss_art"): MINIBOSS_ART.destruction(self,effect)
+		if effect.has("sr_kind"):
+			SR_ART.ROSTER.destruction(self,effect)
+			continue
+		if effect.has("directions"):
+			CACHED_COMBAT_ART.death(self,effect)
+			continue
 		var pos: Vector2 = effect["pos"]
 		var duration: float = effect["duration"]
 		var age := duration - float(effect["time"])
@@ -3403,6 +4290,7 @@ func draw_enemy_destructions() -> void:
 		var effect_scale: float = effect["scale"]
 		var tint: Color = effect["color"]
 		draw_destruction_burst(pos, fade, effect_scale, tint, tint.lightened(0.35))
+		if effect.has("miniboss_art"): continue
 		var pieces: int = effect["pieces"]
 		for piece in range(pieces):
 			var angle := float(piece) * TAU / float(pieces) + float(effect["seed"])
@@ -3427,10 +4315,12 @@ func armor_fragment_offset(plate: int, shell_segments: int = 3, croatian_shell: 
 	return Vector2(-15.0 + float(plate) * 15.0, -6.0)
 
 
-func spawn_armor_fragments(tank_pos: Vector2, old_armor: int, new_armor: int, weapon_fx: String, enhanced_armor: bool = false, croatian_shell: bool = false, shell_segments: int = 3) -> void:
+func spawn_armor_fragments(tank_pos: Vector2, old_armor: int, new_armor: int, weapon_fx: String, enhanced_armor: bool = false, croatian_shell: bool = false, shell_segments: int = 3, sentinel_shell: bool = false, size_scale: float = 1.0) -> void:
 	# Detach exactly the plates that were removed; visual only, no collisions.
 	for plate in range(new_armor, old_armor):
 		var offset := armor_fragment_offset(plate, shell_segments, croatian_shell)
+		if sentinel_shell: offset = Vector2.from_angle(-PI/2+(float([2,5,0,3,1,4][plate])+.5)*TAU/6)*26
+		offset *= size_scale
 		# Croatia had no fragment RNG before: keep drop/path/attack RNG untouched.
 		var velocity: Vector2
 		var fragment_rotation: float
@@ -3452,21 +4342,25 @@ func spawn_armor_fragments(tank_pos: Vector2, old_armor: int, new_armor: int, we
 			"spin": spin,
 			"time": 0.55,
 			"fx": weapon_fx,
-			"enhanced": enhanced_armor
+			"enhanced": enhanced_armor,
+			"size_scale": size_scale
 		})
 		if croatian_shell:
 			armor_fragments.back()["croatian_shell"] = true
+		if sentinel_shell:
+			armor_fragments.back()["sentinel_shell"] = true
+			armor_fragments.back()["rotation"] = offset.angle()
 	# Keep draw/update overhead predictable during large waves.
 	while armor_fragments.size() > 72:
 		armor_fragments.pop_front()
 
 
 func is_croatian_tank(enemy: Dictionary) -> bool:
-	return not in_bosnia() and int(enemy["kind"]) == 1
+	return (not in_bosnia() or level == BRIMSTONE.LEVEL) and int(enemy["kind"]) == 1
 
 
 func has_reactive_armor(enemy: Dictionary) -> bool:
-	return is_croatian_tank(enemy) or (in_bosnia() and int(enemy["kind"]) == 4)
+	return is_croatian_tank(enemy) or int(enemy["kind"]) in [7,11] or (in_bosnia() and int(enemy["kind"]) == 4)
 
 
 func coral_colossus_draw_position(enemy: Dictionary) -> Vector2:
@@ -3477,21 +4371,25 @@ func coral_colossus_draw_position(enemy: Dictionary) -> Vector2:
 	if shock > 0.0:
 		var elapsed := CORAL_ARMOR_SHOCK_SECONDS - shock
 		var strength := shock / CORAL_ARMOR_SHOCK_SECONDS
-		return pos + Vector2(cos(elapsed * 160.0) * 3.5, sin(elapsed * 125.0) * 2.0) * strength
+		var size_scale := ENEMY_VISUALS.scale_for(int(enemy["kind"]),is_croatian_tank(enemy))
+		return pos + Vector2(cos(elapsed * 160.0) * 3.5, sin(elapsed * 125.0) * 2.0) * strength * size_scale
 	return pos
 
 
-func spawn_coral_armor_feedback(enemy: Dictionary, old_armor: int, remaining: int, croatian_shell: bool = false, shell_segments: int = 3) -> void:
+func spawn_coral_armor_feedback(enemy: Dictionary, old_armor: int, remaining: int, croatian_shell: bool = false, shell_segments: int = 3, sentinel_shell: bool = false) -> void:
 	# No gameplay RNG: changing these visuals must not change drops or pathing.
 	enemy["armor_shock"] = CORAL_ARMOR_SHOCK_SECONDS
 	var pos: Vector2 = enemy["pos"]
+	var visual_scale := ENEMY_VISUALS.scale_for(int(enemy["kind"]),is_croatian_tank(enemy))
 	for plate in range(remaining, old_armor):
-		var plate_pos := pos + armor_fragment_offset(plate, shell_segments, croatian_shell)
+		var plate_pos := pos + armor_fragment_offset(plate, shell_segments, croatian_shell)*visual_scale
+		if sentinel_shell: plate_pos = pos+Vector2.from_angle(-PI/2+(float([2,5,0,3,1,4][plate])+.5)*TAU/6)*26*visual_scale
 		for spark in range(6):
 			var angle := float(spark) * TAU / 6.0 + float(plate) * 0.7
-			coral_armor_sparks.append({"pos": plate_pos, "velocity": Vector2(cos(angle), sin(angle)) * (70.0 + float(spark % 3) * 35.0), "time": 0.22})
+			coral_armor_sparks.append({"pos": plate_pos, "velocity": Vector2(cos(angle), sin(angle)) * (70.0 + float(spark % 3) * 35.0)*visual_scale, "time": 0.22,"size_scale":visual_scale})
 			if croatian_shell:
 				coral_armor_sparks.back()["croatian_shell"] = true
+			if sentinel_shell: coral_armor_sparks.back()["sentinel_shell"] = true
 	while armor_fragments.size() > 72:
 		armor_fragments.pop_front()
 	while coral_armor_sparks.size() > 144:
@@ -3500,16 +4398,20 @@ func spawn_coral_armor_feedback(enemy: Dictionary, old_armor: int, remaining: in
 		coral_energy_flashes.pop_front()
 
 
-func spawn_reactive_armor_destruction(pos: Vector2, croatian_shell: bool) -> void:
-	coral_energy_flashes.append({"pos": pos, "time": 0.36})
+func spawn_reactive_armor_destruction(pos: Vector2, croatian_shell: bool, sentinel_shell: bool = false, size_scale: float = 1.0) -> void:
+	coral_energy_flashes.append({"pos": pos, "time": 0.36,"size_scale":size_scale})
+	if sentinel_shell:
+		coral_energy_flashes.back()["sentinel_shell"] = true
+		while coral_energy_flashes.size() > 16: coral_energy_flashes.pop_front()
+		return # Six plates already detach at their thresholds; do not detach them again.
 	if croatian_shell:
 		coral_energy_flashes.back()["croatian_shell"] = true
 	for shard in range(6):
 		var angle := float(shard) * TAU / 6.0
-		armor_fragments.append({"pos": pos + Vector2(cos(angle), sin(angle)) * 20.0,
-			"velocity": Vector2(cos(angle) * 175.0, -170.0 + sin(angle) * 95.0),
+		armor_fragments.append({"pos": pos + Vector2(cos(angle), sin(angle)) * 20.0 * size_scale,
+			"velocity": Vector2(cos(angle) * 175.0, -170.0 + sin(angle) * 95.0) * size_scale,
 			"rotation": angle, "spin": -7.0 if shard % 2 == 0 else 7.0,
-			"time": 0.7, "fx": "arc", "enhanced": true})
+			"time": 0.7, "fx": "arc", "enhanced": true, "size_scale": size_scale})
 		if croatian_shell:
 			armor_fragments.back()["croatian_shell"] = true
 	while armor_fragments.size() > 72:
@@ -3540,14 +4442,17 @@ func draw_coral_armor_feedback() -> void:
 	for spark in coral_armor_sparks:
 		var pos: Vector2 = spark["pos"]
 		var fade := clampf(float(spark["time"]) / 0.22, 0.0, 1.0)
+		var size_scale := float(spark.get("size_scale",1.0))
 		var spark_color := Color(1.0, 0.58, 0.30, fade) if bool(spark.get("croatian_shell", false)) else Color(0.7, 0.96, 1.0, fade)
-		draw_line(pos, pos - Vector2(spark["velocity"]).normalized() * 7.0, spark_color, 2.0, true)
-		draw_circle(pos, 2.0, Color(1.0, 0.82, 0.4, fade))
+		if spark.get("sentinel_shell",false): spark_color = Color(1,.76,.28,fade)
+		if not boss_active and not FINALE.active(self): CACHED_COMBAT_ART.line(self,pos,pos-Vector2(spark.velocity).normalized()*7*size_scale,2*size_scale,spark_color)
+		else: draw_line(pos, pos - Vector2(spark["velocity"]).normalized() * 7.0*size_scale, spark_color, 2.0*size_scale, true)
+		CACHED_COMBAT_ART.circle(self,pos, 2.0*size_scale, Color(1.0, 0.82, 0.4, fade))
 	for flash in coral_energy_flashes:
 		var pos: Vector2 = flash["pos"]
 		var fade := clampf(float(flash["time"]) / 0.36, 0.0, 1.0)
 		var croatian_shell := bool(flash.get("croatian_shell", false))
-		draw_destruction_burst(pos, fade, 1.0, Color(1.0, 0.24, 0.12) if croatian_shell else Color(0.12, 0.7, 1.0),
+		CACHED_COMBAT_ART.burst(self,pos, fade, float(flash.get("size_scale",1.0)), Color(1,.68,.2) if flash.get("sentinel_shell",false) else (Color(1.0, 0.24, 0.12) if croatian_shell else Color(0.12, 0.7, 1.0)),
 			Color(1.0, 0.65, 0.32) if croatian_shell else Color(0.3, 0.92, 1.0))
 
 
@@ -3567,15 +4472,22 @@ func update_armor_fragments(delta: float) -> void:
 
 func draw_armor_fragments() -> void:
 	for fragment in armor_fragments:
+		if not boss_active and not FINALE.active(self) and float(fragment.get("size_scale",1.0)) in CACHED_COMBAT_ART.PLATE_SCALES:
+			CACHED_COMBAT_ART.armor(self,fragment)
+			continue
 		var pos: Vector2 = fragment["pos"]
 		var fade: float = clampf(float(fragment["time"]) / 0.20, 0.0, 1.0)
 		var angle: float = float(fragment["rotation"])
 		var axis_x: Vector2 = Vector2(cos(angle), sin(angle))
 		var axis_y: Vector2 = Vector2(-sin(angle), cos(angle))
 		var croatian_shell := bool(fragment.get("croatian_shell", false))
+		var size_scale := float(fragment.get("size_scale",1.0))
 		if croatian_shell:
-			axis_x *= 0.72
-			axis_y *= 0.60
+			axis_x *= 0.72 * size_scale
+			axis_y *= 0.60 * size_scale
+		else:
+			axis_x *= size_scale
+			axis_y *= size_scale
 		var corners := PackedVector2Array([
 			pos - axis_x * 7.0 - axis_y * 12.0,
 			pos + axis_x * 7.0 - axis_y * 12.0,
@@ -3587,22 +4499,73 @@ func draw_armor_fragments() -> void:
 			corners = PackedVector2Array([pos - axis_x * 7.0 - axis_y * 12.0,
 				pos + axis_x * 7.0 - axis_y * 9.0, pos + axis_x * 3.0,
 				pos + axis_x * 7.0 + axis_y * 6.0, pos - axis_x * 7.0 + axis_y * 12.0])
-		draw_colored_polygon(corners, Color(0.81, 0.20, 0.16, fade) if croatian_shell else Color(0.92, 0.40, 0.23, fade))
+		draw_colored_polygon(corners, Color(.68,.43,.19,fade) if fragment.get("sentinel_shell",false) else (Color(0.81, 0.20, 0.16, fade) if croatian_shell else Color(0.92, 0.40, 0.23, fade)))
 		if bool(fragment.get("enhanced", false)):
-			draw_polyline(corners, Color(1.0, 0.57, 0.36, fade) if croatian_shell else Color(1.0, 0.76, 0.48, fade), 1.5, true)
+			draw_polyline(corners, Color(.95,.76,.38,fade) if fragment.get("sentinel_shell",false) else (Color(1.0, 0.57, 0.36, fade) if croatian_shell else Color(1.0, 0.76, 0.48, fade)), 1.5, true)
 		var fx: String = String(fragment["fx"])
 		var spark_color: Color = Color(0.42, 0.86, 1.0, fade) if fx == "arc" else (Color(0.39, 1.0, 0.55, fade) if fx == "plasma" else Color(1.0, 0.74, 0.40, fade))
-		draw_line(pos, pos - Vector2(fragment["velocity"]).normalized() * 10.0, spark_color, 2.5, true)
+		draw_line(pos, pos - Vector2(fragment["velocity"]).normalized() * 10.0 * size_scale, spark_color, 2.5 * size_scale, true)
 
 
-func apply_enemy_weapon_damage(target_index: int, damage: float, armor_damage: int, weapon_fx: String = "normal") -> void:
+func reset_brimstone_skill() -> void:
+	brimstone_active = false
+	brimstone_time = 0.0
+	brimstone_blast_queue.clear()
+
+func persist_brimstone_charge() -> void:
+	# Update only the resource field in the existing checkpoint. Never change its
+	# boss/mission/route semantics, and never write per kill during dense hordes.
+	if debug_run or debug_session_active() or campaign_loading or brimstone_trial_stage > 0: return
+	if state == "main_menu" or state.begins_with("menu_"): return # No campaign has been loaded here.
+	var config := ConfigFile.new()
+	if config.load(campaign_save_path()) != OK or decode_campaign_save(config).is_empty(): return
+	if config.get_value("campaign","brimstone_charge",0) == brimstone_charge: return
+	config.set_value("campaign","brimstone_charge",brimstone_charge)
+	if config.save(campaign_save_path()) != OK: push_warning("Could not save BRIMSTONE charge")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		persist_brimstone_charge()
+		save_video_settings()
+
+func activate_brimstone() -> bool:
+	return COMBAT_PROGRESS.activate(self)
+
+func update_brimstone_skill(delta: float) -> void:
+	COMBAT_PROGRESS.update(self,delta)
+
+func apply_direct_weapon_damage(index: int, base_damage: float, armor_damage: int, fx: String, enhanced: bool) -> void:
+	apply_enemy_weapon_damage(index, base_damage * (BRIMSTONE_MULTIPLIER if enhanced else 1.0), armor_damage, fx, base_damage if enhanced else 0.0)
+
+func queue_brimstone_blast(pos: Vector2, base_damage: float) -> void:
+	if base_damage <= 0.0:
+		return
+	brimstone_blast_queue.append({"pos": pos, "damage": base_damage * 0.30})
+
+func process_brimstone_blasts() -> void:
+	# FIFO, eight small area queries per frame. No damage is dropped; excess work
+	# waits until the next frame. Splash never carries direct-hit provenance.
+	for event in range(mini(BRIMSTONE_BLASTS_PER_FRAME, brimstone_blast_queue.size())):
+		var blast: Dictionary = brimstone_blast_queue.pop_front()
+		var pos: Vector2 = blast["pos"]
+		brimstone_impacts.append({"pos": pos, "time": 0.30})
+		while brimstone_impacts.size() > 16:
+			brimstone_impacts.pop_front()
+		for index in range(enemies.size() - 1, -1, -1):
+			if pos.distance_squared_to(Vector2(enemies[index]["pos"])) <= BRIMSTONE_RADIUS * BRIMSTONE_RADIUS:
+				apply_enemy_weapon_damage(index, float(blast["damage"]), 0, "brimstone")
+
+func draw_brimstone_skill_hud() -> void:
+	COMBAT_PROGRESS.hud(self)
+
+func apply_enemy_weapon_damage(target_index: int, damage: float, armor_damage: int, weapon_fx: String = "normal", brimstone_base: float = 0.0) -> void:
 	if target_index < 0 or target_index >= enemies.size():
 		return
 	if int(enemies[target_index]["kind"]) == 4:
 		var old_armor: int = int(enemies[target_index].get("armor_left", 3))
 		var remaining: int = 0 if god_mode else maxi(0, old_armor - armor_damage)
 		if remaining < old_armor:
-			spawn_armor_fragments(Vector2(enemies[target_index]["pos"]), old_armor, remaining, weapon_fx, in_bosnia())
+			spawn_armor_fragments(Vector2(enemies[target_index]["pos"]), old_armor, remaining, weapon_fx, in_bosnia(), false, 3, false, ENEMY_VISUALS.scale_for(4,true))
 			if in_bosnia():
 				spawn_coral_armor_feedback(enemies[target_index], old_armor, remaining)
 		enemies[target_index]["armor_left"] = remaining
@@ -3610,33 +4573,113 @@ func apply_enemy_weapon_damage(target_index: int, damage: float, armor_damage: i
 			explosions.append({"pos": Vector2(enemies[target_index]["pos"]), "time": 0.18})
 		elif remaining == 0:
 			enemies[target_index]["hp"] = 0.0
+			queue_brimstone_blast(Vector2(enemies[target_index]["pos"]), brimstone_base)
 			award_enemy_kill(target_index)
 		return
 	var old_hp := float(enemies[target_index]["hp"])
 	enemies[target_index]["hp"] = 0.0 if god_mode else float(enemies[target_index]["hp"]) - damage
-	if is_croatian_tank(enemies[target_index]) and float(enemies[target_index]["hp"]) < old_hp:
-		var shell_max := maxi(1, ceili(float(enemies[target_index].get("visual_armor_max_hp", old_hp))))
-		var old_shell := clampi(ceili(old_hp), 0, shell_max)
-		var remaining_shell := clampi(ceili(float(enemies[target_index]["hp"])), 0, shell_max)
+	if FINALE.active(self) and int(enemies[target_index]["kind"]) == 14: FINALE.tentacle_feedback(self,enemies[target_index],old_hp)
+	if (is_croatian_tank(enemies[target_index]) or int(enemies[target_index]["kind"]) in [7,11]) and float(enemies[target_index]["hp"]) < old_hp:
+		var sentinel := int(enemies[target_index]["kind"]) in [7,11]
+		if sentinel: enemies[target_index]["armor_shock"] = CORAL_ARMOR_SHOCK_SECONDS
+		var physical_max := maxf(1,float(enemies[target_index].get("visual_armor_max_hp", old_hp)))
+		var shell_max := 6 if sentinel else maxi(1,ceili(physical_max))
+		var old_shell := SR_ART.plates(old_hp,physical_max) if int(enemies[target_index]["kind"]) == 11 else (MACEDONIA.sentinel_plates(old_hp,physical_max) if sentinel else clampi(ceili(old_hp),0,shell_max))
+		var remaining_shell := SR_ART.plates(float(enemies[target_index]["hp"]),physical_max) if int(enemies[target_index]["kind"]) == 11 else (MACEDONIA.sentinel_plates(float(enemies[target_index]["hp"]),physical_max) if sentinel else clampi(ceili(float(enemies[target_index]["hp"])),0,shell_max))
 		if remaining_shell < old_shell:
-			spawn_armor_fragments(Vector2(enemies[target_index]["pos"]), old_shell, remaining_shell, weapon_fx, true, true, shell_max)
-			spawn_coral_armor_feedback(enemies[target_index], old_shell, remaining_shell, true, shell_max)
+			spawn_armor_fragments(Vector2(enemies[target_index]["pos"]), old_shell, remaining_shell, weapon_fx, true, true, shell_max,sentinel,ENEMY_VISUALS.scale_for(int(enemies[target_index]["kind"]) if sentinel else 1,sentinel))
+			spawn_coral_armor_feedback(enemies[target_index], old_shell, remaining_shell, true, shell_max,sentinel)
 	if float(enemies[target_index]["hp"]) <= 0.0:
+		queue_brimstone_blast(Vector2(enemies[target_index]["pos"]), brimstone_base)
 		award_enemy_kill(target_index)
 
 
-func arc_chain_impact(first_index: int) -> void:
+func apply_boss_weapon_damage(bullet: Dictionary) -> void:
+	if boss.is_empty(): return
+	MINIBOSS_ART.impact(self)
+	var previous_hp: float = boss.hp
+	if god_mode:
+		# QA one-shot: bypass the remaining shield and defeat any boss instantly.
+		boss_shields = 0
+		boss_shield_hp = 0.0
+		boss_shield_round = 2
+		boss["hp"] = 0.0
+	elif boss_shield_hp > 0.0:
+		# Shield HP is 70% of the boss's max HP. Each hit removes
+		# weapon damage from the shield, not an entire ring.
+		boss_shield_hp = maxf(0.0, boss_shield_hp - (float(bullet["boss_damage"]) * (BRIMSTONE_MULTIPLIER if bullet.get("brimstone", false) else 1.0)))
+		var total_layers := 2
+		boss_shields = ceili(float(total_layers) * boss_shield_hp / boss_shield_max_hp) if boss_shield_hp > 0.0 else 0
+	else:
+		boss["hp"] = maxf(0.0, float(boss["hp"]) - (float(bullet["boss_damage"]) * (BRIMSTONE_MULTIPLIER if bullet.get("brimstone", false) else 1.0)))
+	if in_serbia(): SR_COMBAT.boss_armor_damage(self,previous_hp)
+	if boss_shields == 0 and float(boss["hp"]) <= 0.0:
+		if level <= 50: city_boss_defeated_level = level
+		COMBAT_PROGRESS.credit(self,boss,true)
+		play_arcade_sfx("boss")
+		score += 2500 * score_multiplier()
+		if level == BOSNIA_FINAL_LEVEL:
+			# Six collectible scrap tokens replace the immediate 300 Scrap grant.
+			for token in range(6):
+				drops.append({"pos": Vector2(clampf(float(boss["pos"].x) + (float(token) - 2.5) * 34.0, 35.0, W - 35.0), 320.0 - float(token % 2) * 22.0), "kind": "scrap", "value": 50, "fall_speed": 95.0 + float(token % 3) * 14.0})
+			drop_white_orb(Vector2(boss["pos"]))
+		else:
+			scrap += 300
+		if level == MACEDONIA.LAST:
+			ORB_PROGRESS.drop(self,Vector2(boss["pos"]))
+		elif level == CROATIA_FINAL_LEVEL:
+			drop_white_orb(Vector2(boss["pos"]))
+		elif level != BOSNIA_FINAL_LEVEL and not in_macedonia() and not in_serbia():
+			drop_life_orb(Vector2(boss["pos"]))
+		queue_brimstone_blast(Vector2(boss["pos"]), float(bullet["boss_damage"]) if bullet.get("brimstone", false) else 0.0)
+		spawn_enemy_destruction(boss, true)
+		boss.clear()
+
+func resolve_arc_pulse(bullet: Dictionary) -> void:
+	if bullet.get("resolved",false): return
+	bullet["resolved"] = true
+	var muzzle: Vector2 = bullet["pos"]
+	var enhanced: bool = bullet.get("brimstone",false)
+	var pulse_seed: float = bullet["seed"]
+	var first := -1
+	var best := INF
+	if boss_active and not boss.is_empty():
+		var pos: Vector2 = boss["pos"]
+		var boundary_hit := boss_hit_fraction(muzzle,pos)
+		var impact := muzzle.lerp(pos,boundary_hit) if boundary_hit >= 0 else pos
+		var forward := muzzle.y-impact.y
+		if forward > 0 and forward <= ARC_FORWARD_RANGE and absf(pos.x-muzzle.x) <= maxf(36,forward*.18)+boss_shield_radius():
+			arc_lightning_effects.append({"from":muzzle,"to":impact,"time":ARC_PULSE_SECONDS,"duration":ARC_PULSE_SECONDS,"seed":pulse_seed,"brimstone":enhanced})
+			add_arc_flash(impact)
+			apply_boss_weapon_damage(bullet)
+			return
+	elif not boss_active:
+		for i in range(enemies.size()):
+			var pos: Vector2 = enemies[i]["pos"]
+			var forward := muzzle.y-pos.y
+			if float(enemies[i]["hp"]) <= 0 or pos.x < 20 or pos.x > W-20 or pos.y < 120 or forward <= 0 or forward > ARC_FORWARD_RANGE: continue
+			if absf(pos.x-muzzle.x) > maxf(36,forward*.18): continue
+			var distance := muzzle.distance_squared_to(pos)
+			if distance < best:
+				best = distance
+				first = i
+	if first >= 0: arc_chain_impact(first,enhanced,muzzle,pulse_seed)
+	else:
+		arc_lightning_effects.append({"from":muzzle,"to":muzzle-Vector2(0,ARC_FORWARD_RANGE),"time":ARC_PULSE_SECONDS,"duration":ARC_PULSE_SECONDS,"seed":pulse_seed,"brimstone":enhanced,"empty":true})
+	play_arcade_sfx("hit" if first >= 0 else "shoot")
+
+func arc_chain_impact(first_index: int, enhanced: bool = false, muzzle: Vector2 = Vector2.INF, pulse_seed: float = 0.0) -> void:
 	# Instant first hit (8), up to two jumps (6, 4.5); each link <=130px.
 	var origin: Vector2 = Vector2.ZERO
-	var already_hit: Array[Vector2] = []
+	var already_hit: Array[Dictionary] = []
 	for link in range(3):
 		var target_index: int = first_index if link == 0 else -1
 		if link > 0:
 			var closest: float = ARC_CHAIN_RANGE
 			for j in range(enemies.size()):
 				var candidate: Vector2 = enemies[j]["pos"]
-				if already_hit.has(candidate):
-					continue
+				if already_hit.any(func(e): return is_same(e,enemies[j])) or float(enemies[j]["hp"]) <= 0: continue
+				if candidate.x < 20 or candidate.x > W-20 or candidate.y < 120 or candidate.y >= PLAYER_Y: continue
 				var distance: float = origin.distance_to(candidate)
 				if distance <= closest:
 					closest = distance
@@ -3644,28 +4687,37 @@ func arc_chain_impact(first_index: int) -> void:
 		if target_index < 0 or target_index >= enemies.size():
 			break
 		var target_pos: Vector2 = enemies[target_index]["pos"]
-		if link > 0:
-			arc_lightning_effects.append({"from": origin, "to": target_pos, "time": 0.23})
-		already_hit.append(target_pos)
+		if link > 0 or muzzle.is_finite():
+			arc_lightning_effects.append({"from":muzzle if link == 0 else origin,"to":target_pos,"time":ARC_PULSE_SECONDS,"duration":ARC_PULSE_SECONDS,"seed":pulse_seed+link*47.31,"brimstone":enhanced})
+			add_arc_flash(target_pos)
+		already_hit.append(enemies[target_index])
 		origin = target_pos
 		var damage: float = 8.0 * pow(0.75, link)
-		apply_enemy_weapon_damage(target_index, damage, 2 if link == 0 else 1, "arc")
+		apply_direct_weapon_damage(target_index, damage, 2 if link == 0 else 1, "arc", enhanced)
 
 
 func update_bullets(delta: float) -> void:
 	for i in range(player_bullets.size() - 1, -1, -1):
 		var bullet: Dictionary = player_bullets[i]
+		if bullet.get("arc_pulse",false):
+			bullet["age"] = float(bullet["age"])+maxf(0,delta)
+			if bullet["age"] >= ARC_PULSE_SECONDS: player_bullets.remove_at(i)
+			continue # One capacity token per pulse; damage already resolved once.
 		var previous: Vector2 = bullet["pos"]
 		var shot: Vector2 = previous + Vector2(bullet["velocity"]) * delta
 		bullet["pos"] = shot
+		if bullet.get("tesla",false):
+			bullet["age"] = float(bullet.get("age",0))+delta
+			if not boss_active:
+				MAC_COMBAT.update_tesla(self,bullet,previous,shot)
+				if bullet["age"] >= 1.6 or shot.y < -100: player_bullets.remove_at(i)
+				continue
 		var target_index := -1
 		var first_hit := 2.0
 		var boss_hit := false
-		if boss_active and not boss.is_empty():
-			var boss_previous: Vector2 = boss.get("prev_pos", boss["pos"])
-			var boss_current: Vector2 = boss["pos"]
-			var boss_radius := 108.0 if level == CROATIA_FINAL_LEVEL else 69.0
-			var hit_t := swept_hit_fraction(previous, shot, boss_previous, boss_current, boss_radius)
+		if boss_active and not boss.is_empty() and not (bullet.get("prism",false) and bullet["volley"]["boss"]):
+			var projectile_radius := minf(90,14+float(bullet.get("age",0))*110) if bullet.get("tesla",false) else 0.0
+			var hit_t := boss_hit_fraction(previous,shot,projectile_radius)
 			if hit_t >= 0.0:
 				boss_hit = true
 				first_hit = hit_t
@@ -3674,11 +4726,15 @@ func update_bullets(delta: float) -> void:
 			# intercept shots aimed at enemies behind them.
 			for j in range(enemies.size()):
 				var enemy: Dictionary = enemies[j]
+				if enemy.get("nm_waiting",false): continue
+				if bullet.get("prism",false) and MAC_COMBAT.seen(bullet,enemy): continue
 				if bool(bullet.get("plasma", false)) and int(enemy.get("last_plasma_hit", -1)) == int(bullet.get("plasma_id", -2)):
 					continue
 				var target_previous: Vector2 = enemy.get("prev_pos", enemy["pos"])
 				var target_current: Vector2 = enemy["pos"]
-				var hit_radius := 39.0 if int(enemy["kind"]) == 4 else (33.0 if int(enemy["kind"]) == 1 else 29.0)
+				var enemy_kind := int(enemy["kind"])
+				var visual_hit_scale := ENEMY_VISUALS.scale_for(enemy_kind,is_croatian_tank(enemy))
+				var hit_radius: float = (float(SERBIA.HIT_RADII[enemy_kind]) if enemy_kind >= 10 else (float(MACEDONIA.HIT_RADII.get(enemy_kind,29.0)) if enemy_kind >= 6 else (39.0 if enemy_kind == 4 else (33.0 if enemy_kind == 1 else 29.0)))) * visual_hit_scale
 				var hit_t := swept_hit_fraction(previous, shot, target_previous, target_current, hit_radius)
 				if hit_t >= 0.0 and hit_t < first_hit:
 					first_hit = hit_t
@@ -3689,55 +4745,40 @@ func update_bullets(delta: float) -> void:
 			play_arcade_sfx("shield_hit" if boss_hit and boss_shield_hp > 0.0 else "hit")
 			var impact := previous.lerp(shot, first_hit)
 			explosions.append({"pos": impact, "time": 0.16})
+			if bullet.get("plasma",false):
+				explosions.back()["plasma"] = true
+				explosions.back()["time"] = .24
+			if bullet.get("prism",false):
+				if boss_hit: bullet["volley"]["boss"] = true
+				else: bullet["volley"]["targets"].append(enemies[target_index])
 			if boss_hit:
 				if bool(bullet.get("arc", false)):
 					arc_lightning_effects.append({"from": previous, "to": impact, "time": 0.23})
 					add_arc_flash(impact)
-				if god_mode:
-					# QA one-shot: bypass the remaining shield and defeat any boss instantly.
-					boss_shields = 0
-					boss_shield_hp = 0.0
-					boss_shield_round = 2
-					boss["hp"] = 0.0
-				elif boss_shield_hp > 0.0:
-					# Shield HP is 70% of the boss's max HP. Each hit removes
-					# weapon damage from the shield, not an entire ring.
-					boss_shield_hp = maxf(0.0, boss_shield_hp - float(bullet["boss_damage"]))
-					var total_layers := 4 if level == CROATIA_FINAL_LEVEL else 2
-					boss_shields = ceili(float(total_layers) * boss_shield_hp / boss_shield_max_hp) if boss_shield_hp > 0.0 else 0
-				else:
-					boss["hp"] = maxf(0.0, float(boss["hp"]) - float(bullet["boss_damage"]))
-				if boss_shields == 0 and float(boss["hp"]) <= 0.0:
-					play_arcade_sfx("boss")
-					score += 2500 * score_multiplier()
-					if level == BOSNIA_FINAL_LEVEL:
-						# Six collectible scrap tokens replace the immediate 300 Scrap grant.
-						for token in range(6):
-							drops.append({"pos": Vector2(clampf(float(boss["pos"].x) + (float(token) - 2.5) * 34.0, 35.0, W - 35.0), 320.0 - float(token % 2) * 22.0), "kind": "scrap", "value": 50, "fall_speed": 95.0 + float(token % 3) * 14.0})
-						drop_white_orb(Vector2(boss["pos"]))
-					else:
-						scrap += 300
-					if level == CROATIA_FINAL_LEVEL:
-						drop_white_orb(Vector2(boss["pos"]))
-					elif level != BOSNIA_FINAL_LEVEL:
-						drop_life_orb(Vector2(boss["pos"]))
-					spawn_enemy_destruction(boss, true)
-					boss.clear()
+				apply_boss_weapon_damage(bullet)
 			else:
 				if bool(bullet.get("arc", false)):
 					arc_lightning_effects.append({"from": previous, "to": impact, "time": 0.23})
 					add_arc_flash(impact)
-					arc_chain_impact(target_index)
+					arc_chain_impact(target_index, bool(bullet.get("brimstone", false)))
 				elif bool(bullet.get("plasma", false)):
 					enemies[target_index]["last_plasma_hit"] = int(bullet["plasma_id"])
-					apply_enemy_weapon_damage(target_index, float(bullet["damage"]), int(bullet["armor_damage"]), "plasma")
+					apply_direct_weapon_damage(target_index, float(bullet["damage"]), int(bullet["armor_damage"]), "plasma", bool(bullet.get("brimstone", false)))
 					pass # Plasma stops on first impact
 				else:
-					apply_enemy_weapon_damage(target_index, float(bullet["damage"]), int(bullet["armor_damage"]))
+					apply_direct_weapon_damage(target_index, float(bullet["damage"]), int(bullet["armor_damage"]), "normal", bool(bullet.get("brimstone", false)))
+			MAC_COMBAT.split_prism(self,bullet,impact)
 		if hit or shot.y < -20.0 or shot.x < -25.0 or shot.x > W + 25.0:
 			player_bullets.remove_at(i)
+	process_brimstone_blasts() # After direct hits: array removals cannot disturb Arc links.
+	if level == BRIMSTONE.LEVEL and brimstone_trial_stage == 2 and brimstone_trial_remaining == 0:
+		enemy_bullets.clear()
+		radial_bullets.clear()
+		return # The final kill wins before hostile shots in this same frame.
 	for i in range(radial_bullets.size() - 1, -1, -1):
 		var bullet: Dictionary = radial_bullets[i]
+		if bullet.get("homing",false): MAC_COMBAT.steer_homing(self,bullet,delta)
+		if (in_macedonia() or in_serbia()) and bullet.has("nm_curve"): bullet["velocity"] = Vector2(bullet["velocity"]).rotated(float(bullet["nm_curve"])*delta)
 		var pos: Vector2 = bullet["pos"] + Vector2(bullet["velocity"]) * delta
 		bullet["pos"] = pos
 		if pos.x < -25.0 or pos.x > W + 25.0 or pos.y < -25.0 or pos.y > H + 25.0:
@@ -3754,6 +4795,14 @@ func update_bullets(delta: float) -> void:
 			take_damage()
 
 func take_damage() -> void:
+	if FINALE.protected(self): return
+	if debug_level_menu: return
+	if state.begins_with("nm_"): return
+	if state in ["montenegro_travel", "podgorica_intro"]:
+		return
+	if level == BRIMSTONE.LEVEL and (survival_complete or brimstone_trial_stage == 1 or brimstone_trial_stage >= 3 or (brimstone_trial_stage == 2 and brimstone_trial_remaining == 0)):
+		return
+	if lives <= 0: return
 	if god_mode or invulnerable > 0.0 or ability_time > 0.0:
 		return
 	lives -= 1
@@ -3762,12 +4811,7 @@ func take_damage() -> void:
 	rate_level = maxi(0, rate_level - 1)
 	extra_bullet_level = maxi(0, extra_bullet_level - 1)
 	play_arcade_sfx("hurt")
-	# Weapon power drops exactly one tier on each actual life lost.
-	# Triple -> Double -> Single; shields/invulnerability prevent the loss.
-	if damage_level >= 6:
-		damage_level = 3
-	elif damage_level >= 3:
-		damage_level = 0
+	COMBAT_PROGRESS.downgrade(self)
 	invulnerable = 1.7
 	explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.45})
 
@@ -3928,6 +4972,7 @@ func update_pickups(delta: float) -> void:
 				else:
 					award_max_upgrade_score_bonus()
 			elif drops[i].get("kind", "scrap") == "single_shot":
+				nm_weapon = 0
 				damage_level = 0
 				show_weapon_pickup_name("SINGLE SHOT", Color(0.69, 0.94, 1.0))
 				arc_lightning_owned = false
@@ -3935,6 +4980,7 @@ func update_pickups(delta: float) -> void:
 				arc_lightning_effects.clear()
 				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
 			elif drops[i].get("kind", "scrap") == "double_shot":
+				nm_weapon = 0
 				# The last pickup is the active weapon, even when switching tiers.
 				if rate_level >= 4:
 					award_max_upgrade_score_bonus()
@@ -3948,6 +4994,7 @@ func update_pickups(delta: float) -> void:
 				single_shot_kills_since_drop = 0
 				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
 			elif drops[i].get("kind", "scrap") == "triple_shot":
+				nm_weapon = 0
 				if rate_level >= 4:
 					award_max_upgrade_score_bonus()
 				elif damage_level >= 6:
@@ -3961,7 +5008,9 @@ func update_pickups(delta: float) -> void:
 			elif drops[i].get("kind", "scrap") == "life_orb":
 				collect_life_orb(int(drops[i]["orb_index"]))
 			elif drops[i].get("kind", "scrap") == "white_orb":
-				if level == BOSNIA_FINAL_LEVEL:
+				if drops[i].get("orb_id",0) == 3:
+					ORB_PROGRESS.secure(self)
+				elif level == BOSNIA_FINAL_LEVEL:
 					secure_bosnia_white_orb()
 				else:
 					white_orb_collected = true
@@ -3980,6 +5029,7 @@ func update_pickups(delta: float) -> void:
 				scrap += int(drops[i]["value"])
 			drops.remove_at(i)
 		elif pos.y > H:
+			if drops[i].get("orb_id",0) == 3: ORB_PROGRESS.secure(self)
 			if drops[i].get("kind", "") == "white_orb" and level == BOSNIA_FINAL_LEVEL:
 				secure_bosnia_white_orb()
 			drops.remove_at(i)
@@ -3996,6 +5046,10 @@ func show_weapon_score_bonus() -> void:
 
 
 func update_effects(delta: float) -> void:
+	for i in range(brimstone_impacts.size()-1,-1,-1):
+		brimstone_impacts[i]["time"] = float(brimstone_impacts[i]["time"]) - delta
+		if float(brimstone_impacts[i]["time"]) <= 0.0:
+			brimstone_impacts.remove_at(i)
 	update_destruction_effects(delta)
 	for i in range(arc_lightning_effects.size() - 1, -1, -1):
 		arc_lightning_effects[i]["time"] = float(arc_lightning_effects[i]["time"]) - delta
@@ -4014,18 +5068,26 @@ func update_effects(delta: float) -> void:
 			explosions.remove_at(i)
 
 func complete_level() -> void:
+	if in_serbia():
+		SR_FLOW.complete(self)
+		return
+	if state in ["shop","shop_arrival","intermission","nm_map","nm_complete"]: return
+	if in_macedonia():
+		MAC_FLOW.city_complete(self)
+		return
+	if level == BRIMSTONE.LEVEL:
+		complete_survival()
+		return # There is deliberately no Level 52 transition.
+	if level <= 50 and level%5 == 0 and not CITY_PROGRESS.complete_city(self): return
 	# After each guardian, visibly fly away before showing the next screen.
 	# Ordinary mission timing is unchanged.
-	if level == CROATIA_FINAL_LEVEL:
+	if level == CROATIA_FINAL_LEVEL or level == BOSNIA_FINAL_LEVEL:
 		begin_hq_sequence()
 	elif is_region_boss():
 		begin_departure("shop")
 	elif level % 5 == 0:
-		if debug_run:
-			var completed_city_index: int = int(float(level - 1) / 5.0)
-			if not city_route.has(completed_city_index):
-				city_route.append(completed_city_index)
-		begin_departure("map")
+		# Debug selection includes the actual active route city, just like normal play.
+		begin_departure("shop")
 	else:
 		# Advance automatically with the established silent pause and title.
 		# Checkpoint the next level so Continue still restores progress.
@@ -4058,6 +5120,7 @@ func load_high_scores() -> void:
 		high_scores.resize(HIGH_SCORE_LIMIT)
 
 func save_high_scores() -> void:
+	if debug_run or debug_session_active(): return
 	var config := ConfigFile.new()
 	config.set_value("leaderboard", "entries", high_scores)
 	var error := config.save(HIGH_SCORE_FILE)
@@ -4068,8 +5131,14 @@ func qualifies_for_high_scores(points: int) -> bool:
 	return points > 0 and (high_scores.size() < HIGH_SCORE_LIMIT or points > int(high_scores[HIGH_SCORE_LIMIT - 1]["score"]))
 
 func finish_run(won: bool) -> void:
+	if won and level == 100:
+		FINALE.complete(self)
+		return # Genuine cinematic destruction is the only completion authority.
 	ship_status_open = false
-	if not debug_run:
+	if not won and level == BRIMSTONE.LEVEL and lives <= 0:
+		checkpoint_survival_failure()
+	if not won and (in_macedonia() or in_serbia()) and lives <= 0: save_campaign_checkpoint("playing")
+	if not debug_run and level < BRIMSTONE.LEVEL:
 		erase_campaign_save()
 	state = "victory" if won else "gameover"
 	victory_show_scores = false
@@ -4091,15 +5160,26 @@ func _on_score_name_submitted(player_name: String) -> void:
 	if high_scores.size() > HIGH_SCORE_LIMIT:
 		high_scores.resize(HIGH_SCORE_LIMIT)
 	save_high_scores()
+	if FINALE.active(self) and final_campaign_completed and not debug_run:
+		final_high_score_submitted = true
+		save_campaign_checkpoint("sr_ending")
 	awaiting_score_name = false
 	score_name_field.hide()
 	score_name_field.release_focus()
-	if state == "gameover":
+	if state == "gameover" and level < BRIMSTONE.LEVEL:
 		# Defer transition to avoid ENTER activating a Main Menu item.
 		call_deferred("return_to_main_menu")
+	elif state == "gameover" and is_inside_tree():
+		# Keep Level 51's retry choices visible; the submitted ENTER belongs to
+		# the score field, not to the subsequent retry selection.
+		get_viewport().set_input_as_handled()
 	queue_redraw()
 
 func return_to_main_menu() -> void:
+	if debug_session_active():
+		get_debug_selector().restore()
+		return
+	persist_brimstone_charge()
 	awaiting_score_name = false
 	if score_name_field != null:
 		score_name_field.hide()
@@ -4166,6 +5246,10 @@ func draw_leaderboard() -> void:
 	elif state == "menu_highscores":
 		text_at("LOCAL HALL OF FAME", 238, 738, 22, Color(1.0, 0.87, 0.60))
 		text_at("ENTER / ESC - Back", 248, 781, 21, Color(0.55, 0.89, 1.0))
+	elif state == "gameover" and level >= BRIMSTONE.LEVEL:
+		text_at("Your score: %d" % score, 254, 698, 22, Color(1.0, 0.87, 0.60))
+		text_at("R / ENTER - RETRY LEVEL %d" % level, 176, 738, 21, Color(1.0, 0.72, 0.3))
+		text_at("M / ESC - MAIN MENU", 218, 781, 21, Color(0.55, 0.89, 1.0))
 	else:
 		text_at("Your score: %d" % score, 254, 738, 22, Color(1.0, 0.87, 0.60))
 		text_at("ENTER - Main Menu", 245, 781, 21, Color(0.55, 0.89, 1.0))
@@ -4193,10 +5277,13 @@ func upgrade_cost(kind: int) -> int:
 	return 99999
 
 func buy_upgrade(kind: int) -> void:
+	if is_survival_retry_shop() and kind == 3 and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
+		return # Preparation must not replace an already stronger current weapon.
 	var capped := (kind == 1 and speed_level >= 4) or (kind == 2 and rate_level >= 4) or (kind == 3 and damage_level >= 3) or (kind == 4 and damage_level >= 6) or (kind == 5 and ability_level >= 3) or (kind == 6 and arc_lightning_owned) or (kind == 7 and plasma_cannon_active)
 	if (kind >= 6 and level <= CROATIA_FINAL_LEVEL) or capped or scrap < upgrade_cost(kind):
 		return
 	scrap -= upgrade_cost(kind)
+	if kind in [3,4,6,7]: nm_weapon = 0
 	match kind:
 		1: speed_level += 1
 		2: rate_level += 1
@@ -4216,10 +5303,61 @@ func buy_upgrade(kind: int) -> void:
 			plasma_cannon_active = true
 			arc_lightning_owned = false
 	if state == "shop":
-		save_campaign_checkpoint("pre_boss_shop" if pre_boss_shop else "shop")
+		save_campaign_checkpoint("survival_retry_shop" if is_survival_retry_shop() else ("pre_boss_shop" if pre_boss_shop else "shop"))
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo and (event.keycode == KEY_F or event.physical_keycode == KEY_F):
+		story_intro_f_down = event.pressed
+	if state == "cinematic_intro" and is_instance_valid(story_intro_view):
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER,KEY_KP_ENTER] and event.alt_pressed:
+			toggle_preferred_fullscreen()
+		else: story_intro_view.handle_input(event)
+		get_viewport().set_input_as_handled()
+		return
+	if story_intro_f_guard and event is InputEventKey and (event.keycode == KEY_F or event.physical_keycode == KEY_F):
+		if not event.pressed: story_intro_f_guard = false
+		get_viewport().set_input_as_handled()
+		return
+	# Handle selector shortcuts before focused native buttons consume arrows/Enter.
+	if debug_level_menu and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_F2,KEY_ESCAPE,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER]:
+		get_debug_selector().handle_key(event)
+		get_viewport().set_input_as_handled()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode in [KEY_ENTER,KEY_KP_ENTER] and event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:
+		toggle_preferred_fullscreen()
+		get_viewport().set_input_as_handled()
+		queue_redraw()
+		return
+	if get_debug_selector().handle_development_key(event): return
+	if get_debug_selector().handle_key(event): return
+	if not DEBUG_SELECT.enabled() and event.keycode in [KEY_F2,KEY_F4,KEY_O]: return
+	if event.keycode == KEY_O:
+		if not god_mode:
+			get_debug_selector().capture()
+			debug_run = true
+		god_mode = not god_mode
+		get_debug_wipe().cancel()
+		queue_redraw()
+		return
+	if event.keycode == KEY_G and DEBUG_SELECT.enabled() and god_mode:
+		get_debug_wipe().trigger()
+		return
+	if event.keycode == KEY_F2 and not state in ["montenegro_travel","podgorica_intro","nm_travel","city_flight","menu_bindings"]:
+		if state.begins_with("nm_") and game_paused: return
+		get_debug_selector().open()
+		return
+	if FINALE.input(self,event) or ORB_PROGRESS.input(self,event) or SR_FLOW.input(self,event) or MAC_FLOW.input(self,event): return
+	if state == "montenegro_travel":
+		if event.keycode in [KEY_ESCAPE,KEY_P] or event.keycode == bindings[4] or event.physical_keycode == bindings[4]:
+			game_paused = not game_paused
+		elif game_paused and event.keycode == KEY_M:
+			return_to_main_menu()
+		if is_inside_tree():
+			get_viewport().set_input_as_handled()
+		queue_redraw()
 		return
 	if state == "menu_bindings" or (game_paused and pause_screen == "bindings"):
 		if binding_capture:
@@ -4228,7 +5366,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				binding_notice = "CANCELLED"
 			else:
 				var key: int = int(event.physical_keycode if event.physical_keycode != 0 else event.keycode)
-				if key <= 0 or BIND_RESTRICTED.has(key) or (key == KEY_TAB and binding_selection != 5):
+				if key <= 0 or BIND_RESTRICTED.has(key) or key == KEY_T or (key == KEY_TAB and binding_selection != 5):
 					binding_notice = "KEY RESERVED"
 				elif bindings.has(key) and bindings[binding_selection] != key:
 					binding_notice = "KEY ALREADY USED"
@@ -4276,7 +5414,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	# ESC opens a proper pause menu instead of leaving or unpausing directly.
-	if state in ["playing", "intermission", "boss_intro", "boss_rewards", "pre_boss_shop_wait"] and event.keycode == KEY_ESCAPE:
+	if (state in ["playing", "intermission", "boss_intro", "boss_rewards", "pre_boss_shop_wait", "podgorica_intro"] or state.begins_with("final_")) and event.keycode == KEY_ESCAPE:
 		if not game_paused:
 			game_paused = true
 			ship_status_open = false
@@ -4321,8 +5459,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if game_paused and pause_screen == "options" and event.keycode == KEY_M:
 		return # Keep the menu focused; music can be toggled from Options.
+	if state == "podgorica_intro" and event.keycode != bindings[4] and event.physical_keycode != bindings[4]:
+		# Only the established pause UI can interrupt the timed conversation.
+		if is_inside_tree():
+			get_viewport().set_input_as_handled()
+		return
 	# M is the safe exit at checkpoint screens; it must precede Music M.
-	if event.keycode == KEY_M and state in ["city_select", "shop"]:
+	if event.keycode == KEY_M and (state in ["city_select", "shop"] or (state == "gameover" and level >= BRIMSTONE.LEVEL and not awaiting_score_name)):
 		return_to_main_menu()
 		return
 	# Sound controls work from gameplay, shop and map (even while paused).
@@ -4357,7 +5500,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if debug_weapon_menu:
 			ship_status_open = false
 			debug_level_menu = false
-			debug_weapon_selection = 4 if plasma_cannon_active else (3 if arc_lightning_owned else (2 if damage_level >= 6 else (1 if damage_level >= 3 else 0)))
+			debug_weapon_selection = nm_weapon+4 if nm_weapon > 0 else (4 if plasma_cannon_active else (3 if arc_lightning_owned else (2 if damage_level >= 6 else (1 if damage_level >= 3 else 0))))
 		queue_redraw()
 		return
 	if debug_weapon_menu:
@@ -4365,12 +5508,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				debug_weapon_menu = false
 			KEY_UP:
-				debug_weapon_selection = posmod(debug_weapon_selection - 1, 5)
+				debug_weapon_selection = posmod(debug_weapon_selection - 1, 7)
 			KEY_DOWN:
-				debug_weapon_selection = posmod(debug_weapon_selection + 1, 5)
+				debug_weapon_selection = posmod(debug_weapon_selection + 1, 7)
 			KEY_ENTER, KEY_KP_ENTER:
 				apply_debug_weapon(debug_weapon_selection)
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 				apply_debug_weapon(event.keycode - KEY_1)
 		queue_redraw()
 		return
@@ -4379,35 +5522,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		show_performance_stats = not show_performance_stats
 		queue_redraw()
 		return
-	# F2 is accessible from gameplay, shop, victory, and test intermissions.
-	if event.keycode == KEY_F2 and not state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
-		debug_level_menu = not debug_level_menu
-		if debug_level_menu:
-			ship_status_open = false
-			debug_selected_level = level
-		queue_redraw()
-		return
-	if debug_level_menu:
-		match event.keycode:
-			KEY_ESCAPE:
-				debug_level_menu = false
-			KEY_UP:
-				debug_selected_level = maxi(1, debug_selected_level - 1)
-			KEY_DOWN:
-				debug_selected_level = mini(MAX_LEVEL, debug_selected_level + 1)
-			KEY_LEFT:
-				debug_selected_level = maxi(1, debug_selected_level - 5)
-			KEY_RIGHT:
-				debug_selected_level = mini(MAX_LEVEL, debug_selected_level + 5)
-			KEY_ENTER, KEY_KP_ENTER:
-				jump_to_debug_level()
-		queue_redraw()
-		return
 	if state == "menu_confirm_new":
 		if event.keycode == KEY_ESCAPE:
 			state = "main_menu"
 		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-			start_new_campaign()
+			begin_story_intro()
 		queue_redraw()
 		return
 	if state == "main_menu":
@@ -4429,6 +5548,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						options_menu_selection = 0
 					4:
 						get_tree().quit()
+					5:
+						begin_story_intro(true)
 		queue_redraw()
 		return
 	if state == "menu_highscores":
@@ -4444,11 +5565,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				else:
 					state = "main_menu"
 			KEY_UP:
-				options_menu_selection = posmod(options_menu_selection - 1, 6)
+				options_menu_selection = posmod(options_menu_selection - 1, 10)
 			KEY_DOWN:
-				options_menu_selection = posmod(options_menu_selection + 1, 6)
+				options_menu_selection = posmod(options_menu_selection + 1, 10)
 			KEY_LEFT:
-				match options_menu_selection:
+				if options_menu_selection in [5,6]:
+					update_video_option(-1)
+				else: match options_menu_selection:
 					0:
 						music_enabled = not music_enabled
 					1:
@@ -4460,7 +5583,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					3:
 						show_performance_stats = not show_performance_stats
 			KEY_RIGHT:
-				match options_menu_selection:
+				if options_menu_selection in [5,6]:
+					update_video_option(1)
+				else: match options_menu_selection:
 					0:
 						music_enabled = not music_enabled
 					1:
@@ -4477,6 +5602,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						music_enabled = not music_enabled
 					3:
 						show_performance_stats = not show_performance_stats
+					5:
+						update_video_option(1)
+					6:
+						update_video_option(1)
+					7:
+						apply_pending_video_settings()
+					8:
+						reset_video_defaults()
 					4:
 						if game_paused:
 							pause_screen = "bindings"
@@ -4484,12 +5617,32 @@ func _unhandled_key_input(event: InputEvent) -> void:
 							state = "menu_bindings"
 						binding_selection = 0
 						binding_notice = ""
-					5:
+					9:
 						if game_paused:
 							pause_screen = "menu"
 						else:
 							state = "main_menu"
 		queue_redraw()
+		return
+	if state == "brimstone_briefing":
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			begin_montenegro_travel()
+		return
+	if state == "brimstone_complete":
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			MAC_FLOW.begin_return(self)
+		elif event.keycode in [KEY_M, KEY_ESCAPE]:
+			return_to_main_menu()
+		return
+	if state == "gameover" and level >= BRIMSTONE.LEVEL and not awaiting_score_name:
+		if event.keycode in [KEY_R, KEY_ENTER, KEY_KP_ENTER]:
+			retry_podgorica()
+		elif event.keycode in [KEY_M, KEY_ESCAPE]:
+			return_to_main_menu()
+		return
+	if state == "playing" and (event.keycode == KEY_T or event.physical_keycode == KEY_T):
+		activate_brimstone()
+		if is_inside_tree(): get_viewport().set_input_as_handled()
 		return
 	if state == "hq_dialogue":
 		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
@@ -4517,14 +5670,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				show_city_map()
 		queue_redraw()
 		return
-	# Test-only invulnerability hotkey: available in any game state.
-	if event.keycode == KEY_O:
-		god_mode = not god_mode
-		queue_redraw()
-		return
 	if state == "shop":
 		if event.keycode == KEY_M or event.keycode == KEY_ESCAPE:
 			return_to_main_menu()
+			return
+		if level <= 50 and not pre_boss_shop and not CITY_PROGRESS.completion_shop(self):
+			campaign_progress_notice = "Invalid completion Shop blocked; Continue requires a valid campaign checkpoint."
 			return
 		match event.keycode:
 			KEY_1: buy_upgrade(1)
@@ -4536,7 +5687,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_7: buy_upgrade(7)
 
 			KEY_ENTER, KEY_KP_ENTER:
-				if pre_boss_shop:
+				if in_macedonia() and nm_shop_mode != "":
+					MAC_FLOW.leave_campaign_shop(self)
+				elif is_survival_retry_shop():
+					start_podgorica()
+				elif pre_boss_shop:
 					leave_pre_boss_shop()
 				elif level >= MAX_LEVEL:
 					finish_run(true)
@@ -4546,7 +5701,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					show_city_map()
 				else:
 					show_city_map()
-	elif state == "playing" or state == "intermission" or state == "boss_intro" or state == "boss_rewards" or state == "pre_boss_shop_wait":
+	elif state == "playing" or state == "intermission" or state == "boss_intro" or state == "boss_rewards" or state == "pre_boss_shop_wait" or state == "podgorica_intro":
 		if event.physical_keycode == bindings[4] or event.keycode == bindings[4]:
 			pause_screen = "menu"
 			pause_menu_selection = 0
@@ -4630,6 +5785,7 @@ func draw_ship_status_hud() -> void:
 
 
 func equipped_weapon_name() -> String:
+	if nm_weapon > 0: return "TESLA RESONATOR" if nm_weapon == 1 else "ABYSSAL PRISM"
 	if plasma_cannon_active:
 		return "PLASMA CANNON"
 	if arc_lightning_owned:
@@ -4641,13 +5797,20 @@ func equipped_weapon_name() -> String:
 	return "SINGLE"
 
 func shots_per_second() -> float:
-	return 1.0 / maxf(0.12, 0.34 - float(rate_level) * 0.05)
+	return (0.8 if plasma_cannon_active and nm_weapon == 0 else 1.0) / maxf(0.12, 0.34 - float(rate_level) * 0.05)
 
 func draw_final_orb_speech() -> void:
 	# A readable two-part conversation anchored above the moving player ship.
 	# Bubble stays within the game window when the player is near screen edges.
 	if final_dialogue_stage == 0 or state != "boss_rewards" or level not in [CROATIA_FINAL_LEVEL, BOSNIA_FINAL_LEVEL]:
 		return
+	if final_dialogue_stage == 1:
+		draw_chat_bubble("CREW",["Sir, we got another one!"] if level == BOSNIA_FINAL_LEVEL else ["Sir, we have picked up", "a strange glowing orb."])
+	else:
+		draw_chat_bubble("CAPTAIN",["Secure it. Back to HQ."] if level == BOSNIA_FINAL_LEVEL else ["We will take it back to HQ", "and see what the scientists", "have to say about it."],true)
+
+func draw_chat_bubble(speaker: String, lines: Array, captain: bool = false) -> void:
+	# Shared verbatim orb-dialogue presentation, including its ship anchor.
 	var bubble_width := 460.0
 	var bubble_height := 128.0
 	var bubble_x := clampf(player_x - bubble_width * 0.5, 14.0, W - bubble_width - 14.0)
@@ -4661,66 +5824,242 @@ func draw_final_orb_speech() -> void:
 		Vector2(player_x, bubble_y + bubble_height + 18.0)
 	])
 	draw_colored_polygon(pointer, bubble_color)
-	if final_dialogue_stage == 1:
-		text_at("CREW:", bubble_x + 18.0, bubble_y + 28.0, 20, Color(0.46, 0.9, 1.0))
-		if level == BOSNIA_FINAL_LEVEL:
-			text_at("Sir, we got another one!", bubble_x + 18.0, bubble_y + 65.0, 20)
-			return
-		text_at("Sir, we have picked up", bubble_x + 18.0, bubble_y + 58.0, 19)
-		text_at("a strange glowing orb.", bubble_x + 18.0, bubble_y + 85.0, 19)
+	text_at(speaker+":",bubble_x+18.0,bubble_y+28.0,20,Color(1.0,0.83,0.43) if captain else Color(0.46,0.9,1.0))
+	if lines.size() == 1:
+		text_at(lines[0],bubble_x+18.0,bubble_y+65.0,20)
 	else:
-		text_at("CAPTAIN:", bubble_x + 18.0, bubble_y + 28.0, 20, Color(1.0, 0.83, 0.43))
-		if level == BOSNIA_FINAL_LEVEL:
-			text_at("Secure it. Back to HQ.", bubble_x + 18.0, bubble_y + 65.0, 20)
-			return
-		text_at("We will take it back to HQ", bubble_x + 18.0, bubble_y + 58.0, 19)
-		text_at("and see what the scientists", bubble_x + 18.0, bubble_y + 85.0, 19)
-		text_at("have to say about it.", bubble_x + 18.0, bubble_y + 112.0, 19)
+		for line in range(lines.size()):
+			text_at(lines[line],bubble_x+18.0,bubble_y+58.0+27.0*line,19)
+
+func sync_level_intro() -> void:
+	if not is_instance_valid(level_intro_view): return
+	if game_paused or debug_level_menu or debug_weapon_menu:
+		level_intro_view.hide()
+		return
+	if state == "intermission" and level_transition_time <= LEVEL_INTRO.DURATION:
+		var detail := ""
+		if in_serbia(): detail = SERBIA.TITLES[SERBIA.city(level,sr_route)][clampi(city_mission()-1,0,6)]
+		elif in_macedonia(): detail = MACEDONIA.SCENERY.title(MACEDONIA.city(level,nm_route),city_mission())
+		level_intro_view.present(Vector2(W,H),city_name(),level,detail,LEVEL_INTRO.DURATION-level_transition_time,LEVEL_INTRO.DURATION,font)
+	elif state == "podgorica_intro" and (podgorica_intro_stage < 0 or podgorica_intro_stage >= BRIMSTONE.OPENING_LINES.size()):
+		level_intro_view.present(Vector2(W,H),"OPERATION BRIMSTONE",51,"PODGORICA" if podgorica_intro_stage < 0 else BRIMSTONE.OPENING_OBJECTIVE,LEVEL_TITLE_SECONDS-podgorica_intro_time,LEVEL_TITLE_SECONDS,font)
+	else: level_intro_view.hide()
+
+func draw_podgorica_intro() -> void:
+	if state != "podgorica_intro":
+		return
+	if podgorica_intro_stage < 0:
+		pass # Shared LevelIntro component, synchronized by _draw.
+	elif podgorica_intro_stage < BRIMSTONE.OPENING_LINES.size():
+		var speaker: String = BRIMSTONE.OPENING_SPEAKERS[podgorica_intro_stage]
+		draw_chat_bubble(speaker,BRIMSTONE.OPENING_BUBBLE_LINES[podgorica_intro_stage],speaker == "CAPTAIN")
+	else:
+		pass # Shared LevelIntro component.
 
 
 func draw_hq_flight_map() -> void:
-	# Five-second cinematic on Croatia's existing stylized map.
-	# HQ is a fictional concealed base marker, not a real-world location.
+	# The existing HQ return timing and progression are unchanged.
+	# Use the atlas only when the established base has real geographic coordinates.
 	draw_balkan_relief()
-	var zagreb: Vector2 = CITY_POINTS[4]
-	var hq: Vector2 = CAMPAIGN_BASE # Existing inland Croatian airbase, on the mainland.
-	var progress: float = clampf(shop_arrival_elapsed / HQ_FLIGHT_SECONDS, 0.0, 1.0)
+	var zagreb: Vector2 = CITY_POINTS[city_route.back()] if level == BOSNIA_FINAL_LEVEL and city_route.size() == 10 else CITY_POINTS[4]
+	var hq := GEOGRAPHY.hq_position()
+	if not GEOGRAPHY.has_hq_position():
+		draw_legacy_hq_relief()
+		hq = CAMPAIGN_BASE
+		zagreb = LEGACY_CITY_POINTS[city_route.back()] if level == BOSNIA_FINAL_LEVEL and city_route.size() == 10 else LEGACY_CITY_POINTS[4]
+		text_at("SCHEMATIC FLIGHT - HQ COORDINATES UNDEFINED",65,900,17,Color(1.0,0.78,0.48))
+	var progress: float = clampf(shop_arrival_elapsed / hq_flight_seconds(), 0.0, 1.0)
 	# Ease into a faster flight, then decelerate before arrival.
 	var eased: float = smoothstep(0.0, 1.0, progress)
 	var ship_pos: Vector2 = zagreb.lerp(hq, eased)
 	draw_rect(Rect2(18.0, 27.0, 684.0, 148.0), Color(0.025, 0.065, 0.14, 0.95))
 	text_at("ADRIATIC UPRISING", 134.0, 78.0, 34, Color(0.95, 0.97, 1.0))
 	text_at("RETURNING TO HEADQUARTERS", 148.0, 121.0, 23, Color(0.63, 0.94, 1.0))
-	text_at("CROATIA LIBERATED", 239.0, 154.0, 18, Color(0.50, 1.0, 0.72))
+	text_at("BOSNIA LIBERATED" if level == BOSNIA_FINAL_LEVEL else "CROATIA LIBERATED", 239.0, 154.0, 18, Color(0.50, 1.0, 0.72))
 	# Show the five freed Croatian cities without unlocking Bosnia.
-	for i in range(5):
-		var city: Vector2 = CITY_POINTS[i]
+	for i in range(10 if level == BOSNIA_FINAL_LEVEL else 5):
+		var city: Vector2 = CITY_POINTS[i] if GEOGRAPHY.has_hq_position() else LEGACY_CITY_POINTS[i]
 		draw_circle(city, 8.0, Color(0.32, 0.92, 0.54))
 		draw_arc(city, 14.0, 0.0, TAU, 24, Color(0.55, 1.0, 0.72), 2.0, true)
-	text_at("ZAGREB", zagreb.x - 82.0, zagreb.y - 25.0, 17, Color(0.75, 1.0, 0.83))
-	draw_rect(Rect2(hq.x - 9.0, hq.y - 9.0, 18.0, 18.0), Color(0.15, 0.52, 0.68))
-	draw_rect(Rect2(hq.x - 5.0, hq.y - 5.0, 10.0, 10.0), Color(0.79, 0.96, 1.0))
-	text_at("INLAND HQ", hq.x + 17.0, hq.y + 5.0, 17, Color(0.68, 0.96, 1.0))
+	text_at(city_name() if level == BOSNIA_FINAL_LEVEL else "ZAGREB", zagreb.x - 82.0, zagreb.y - 25.0, 17, Color(0.75, 1.0, 0.83))
 	draw_line(zagreb, hq, Color(0.13, 0.38, 0.51, 0.8), 3.0, true)
 	draw_line(zagreb, ship_pos, Color(0.47, 0.94, 1.0, 0.95), 5.0, true)
-	# Place the same blue ship used in the campaign map, oriented along the route.
+	# The same command-vessel artwork, fitted to the existing small map marker.
 	var heading: Vector2 = (hq - zagreb).normalized()
-	var side: Vector2 = Vector2(-heading.y, heading.x)
-	var hull := PackedVector2Array([
-		ship_pos + heading * 21.0,
-		ship_pos - heading * 10.0 - side * 15.0,
-		ship_pos - heading * 4.0,
-		ship_pos - heading * 10.0 + side * 15.0
-	])
-	draw_colored_polygon(hull, Color(0.26, 0.82, 1.0))
-	draw_circle(ship_pos, 4.5, Color(1.0, 0.94, 0.45))
-	if progress > 0.01 and progress < 0.99:
-		var exhaust: float = 13.0 + 15.0 * sin(progress * PI)
-		draw_line(ship_pos - heading * 12.0, ship_pos - heading * (12.0 + exhaust), Color(0.41, 0.89, 1.0, 0.76), 4.0, true)
+	PLAYER_SHIP.draw(self,ship_pos,1.0 if progress>.01 and progress<.99 else 0.0,30.0/72.0,heading.angle()+PI*.5)
 	text_at("FLIGHT TO HQ  %d%%" % int(progress * 100.0), 229.0, 865.0, 20, Color(0.76, 0.92, 1.0))
 
 
+func draw_hq_debriefing(opacity: float = 1.0) -> void:
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+	GEOGRAPHY.draw_hq_scene(self,hq_elapsed,opacity,false)
+	draw_rect(Rect2(35,90,650,775),Color(0.025,0.07,0.13,0.91*opacity))
+	draw_rect(Rect2(35,90,650,5),Color(0.27,0.82,1.0,opacity))
+	text_at(GEOGRAPHY.HQ_NAME,110,141,28,Color(0.67,0.92,1.0,opacity))
+	text_at("HEADQUARTERS - DEBRIEFING",165,174,21,Color(0.67,0.92,1.0,opacity))
+	text_at(GEOGRAPHY.HQ_REGION,148,207,16,Color(.66,.83,.78,opacity))
+	GEOGRAPHY.draw_hq_interior(self,opacity)
+	# Small command-center ship-status display; dialogue and progression untouched.
+	draw_rect(Rect2(490,709,140,33),Color(.025,.075,.10,.92*opacity))
+	text_at("COMMAND VESSEL",497,730,11,Color(.6,.8,.85,opacity))
+	PLAYER_SHIP.draw_icon(self,Vector2(608,726),.40,0,opacity)
+	var speaker: String = String(current_hq_speakers()[hq_dialogue_index])
+	var line: String = String(current_hq_lines()[hq_dialogue_index])
+	if speaker == "ONE WEEK LATER":
+		text_at("ONE WEEK LATER",185,444,38,Color(0.93,0.87,0.59,opacity))
+	else:
+		text_at(speaker+":",85,286,28,Color(1.0,0.82,0.48,opacity) if speaker == "CAPTAIN" else Color(0.48,0.88,1.0,opacity))
+		var current := ""
+		var y := 346.0
+		for word in line.split(" "):
+			var candidate: String = current+" "+word if not current.is_empty() else word
+			if font.get_string_size(candidate,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x > 530.0 and not current.is_empty():
+				text_at(current,86,y,21,Color(1,1,1,opacity))
+				y += 39.0
+				current = word
+			else:
+				current = candidate
+		if not current.is_empty():
+			text_at(current,86,y,21,Color(1,1,1,opacity))
+	text_at("ENTER / SPACE - NEXT    AUTO ADVANCE",143,807,18,Color(0.56,0.98,0.79,opacity))
+	text_at("%d / %d" % [hq_dialogue_index+1,current_hq_lines().size()],315,752,16,Color(0.66,0.8,0.95,opacity))
+	draw_set_transform(Vector2.ZERO)
+
+func draw_montenegro_travel() -> void:
+	var time := montenegro_travel_elapsed
+	var hq := GEOGRAPHY.hq_position() if GEOGRAPHY.has_hq_position() else CAMPAIGN_BASE
+	var destination: Vector2 = GEOGRAPHY.PODGORICA if GEOGRAPHY.has_hq_position() else BRIMSTONE.PODGORICA_MAP_POSITION
+	var pose := BRIMSTONE.travel_pose(time,hq,Vector2(player_x,PLAYER_Y),destination)
+	var zoom: float = pose["zoom"]
+	var offset: Vector2 = pose["offset"]
+	var route_pos: Vector2 = pose["route_position"]
+	var direction := (destination-hq).normalized()
+	var side := Vector2(-direction.y,direction.x)
+	draw_set_transform(offset,0.0,Vector2.ONE*zoom)
+	if GEOGRAPHY.has_hq_position():
+		draw_balkan_relief(true,false,zoom)
+	else:
+		draw_legacy_hq_relief(false)
+	# Runway and route are anchored to the established HQ, never a new location.
+	draw_line(hq-direction*24,hq+direction*24,Color(0.10,0.19,0.24),22,true)
+	draw_line(hq-direction*19,hq+direction*19,Color(0.63,0.81,0.84),1.5,true)
+	for mark in [-1.0,1.0]:
+		draw_circle(hq+side*14+direction*mark*20,2.0,Color(0.36,0.98,0.72))
+		draw_circle(hq-side*14+direction*mark*20,2.0,Color(0.36,0.98,0.72))
+	draw_line(hq,destination,Color(0.27,0.58,0.69,0.30),1.0,true)
+	# Static chevrons make the southeast heading legible before the ship moves.
+	for fraction in [0.36,0.68]:
+		var tip: Vector2 = hq.lerp(destination,fraction)
+		draw_polyline(PackedVector2Array([tip-direction*6+side*3,tip,tip-direction*6-side*3]),Color(0.61,0.91,1.0,0.65),1.0,true)
+	if route_pos.distance_squared_to(hq) > 0.01:
+		draw_line(hq,route_pos,Color(0.29,0.86,1.0,0.13),7.0,true)
+		draw_line(hq,route_pos,Color(0.52,0.94,1.0,0.65),2.0,true)
+	draw_circle(destination,7,Color(1.0,0.69,0.26))
+	draw_arc(destination,13,0,TAU,24,Color(1.0,0.79,0.44,0.6),1.5,true)
+	draw_set_transform(Vector2.ZERO)
+	var hq_screen := hq*zoom+offset
+	var destination_screen := destination*zoom+offset
+	text_at(GEOGRAPHY.HQ_NAME,clampf(hq_screen.x-135,24,430),clampf(hq_screen.y-22,145,865),17,Color(0.64,0.97,0.84))
+	text_at("PODGORICA",destination_screen.x-95,destination_screen.y+30,17,Color(1.0,0.84,0.55))
+	if float(pose["arrival_blend"]) > 0.0:
+		BRIMSTONE.draw_background(self,0.0,float(pose["arrival_blend"]))
+	# One ship is drawn through all phases; its final pose equals live gameplay.
+	draw_set_transform(pose["position"],float(pose["rotation"]),Vector2.ONE*float(pose["scale"]))
+	draw_player_ship_25d(Vector2.ZERO,float(pose["engine"]))
+	draw_set_transform(Vector2.ZERO)
+	var title_fade := 1.0-smoothstep(11.2,BRIMSTONE.TRAVEL_SECONDS,time)
+	draw_rect(Rect2(0,0,W,26),Color(0.0,0.02,0.04,0.9*title_fade))
+	draw_rect(Rect2(0,H-26,W,26),Color(0.0,0.02,0.04,0.9*title_fade))
+	draw_rect(Rect2(18,38,684,77),Color(0.02,0.06,0.12,0.9*title_fade))
+	var title: String = "PODGORICA — OPERATION BRIMSTONE" if pose["phase"] == "PODGORICA ARRIVAL" else pose["phase"]
+	text_at(title,32,71,24,Color(0.81,0.96,1.0,title_fade))
+	text_at("NEW MISSION: OPERATION BRIMSTONE",32,99,16,Color(1.0,0.78,0.4,title_fade))
+	if not GEOGRAPHY.has_hq_position():
+		text_at("SCHEMATIC ROUTE - HQ POSITION UNDEFINED",32,141,16,Color(1.0,0.78,0.48,title_fade))
+	text_at("P / ESC - PAUSE TRAVEL",26,913,14,Color(0.72,0.87,0.95,title_fade))
+	if time < 0.45:
+		draw_hq_debriefing(1.0-smoothstep(0.0,0.45,time))
+	if game_paused:
+		draw_rect(Rect2(0,0,W,H),Color(0.0,0.02,0.05,0.6))
+		text_at("TRAVEL PAUSED",235,450,30,Color(0.8,0.95,1.0))
+		text_at("P / ESC - RESUME     M - MAIN MENU",161,500,18)
+
+func draw_combat_status_hud() -> void:
+	if level == BRIMSTONE.LEVEL:
+		text_at("PODGORICA LVL 51 SURVIVAL  SCORE %d" % score,20,35,18)
+	else:
+		var wave_label := "PREPARING" if state == "intermission" else "WAVE %d/%d" % [waves_spawned,waves_for_level()]
+		text_at("%s LVL %d/%d %s SCORE %d" % [city_name(), level, MAX_LEVEL, wave_label, score], 20, 35, 18)
+	PLAYER_SHIP.draw_icon(self,Vector2(36,56))
+	text_at("x%d     SCRAP %d" % [lives, scrap], 61, 66, 21, Color(0.8, 0.95, 0.7))
+	text_at("BEST %d" % maxi(score, int(high_scores[0]["score"]) if not high_scores.is_empty() else 0), W-190, 66, 19, Color(1.0, 0.88, 0.5))
+	if debug_run:
+		text_at("DEBUG RUN", W-130, 177 if level == BRIMSTONE.LEVEL else 132, 16, Color(1.0, 0.65, 0.35))
+	if god_mode:
+		text_at("GOD MODE / ONE SHOT [O]", W-280, 101, 17, Color(0.35, 1.0, 0.68))
+	for orb_i in range(4):
+		var orb_color: Color = ORB_COLORS[orb_i]
+		draw_circle(Vector2(W*0.5-36.0 + float(orb_i) * 24.0, 59.0), 8.0, orb_color if (collected_orb_mask & (1 << orb_i)) != 0 else Color(0.2, 0.25, 0.34))
+	if boss_active and not boss.is_empty():
+		# Boss bars stay centered even when the desktop viewport expands sideways.
+		if ability_time > 0.0:
+			text_at("R ACTIVE %.1fs" % ability_time, 20, 96, 12, Color(0.3, 1.0, 1.0))
+		elif ability_cooldown > 0.0:
+			text_at("R CD %.1fs" % ability_cooldown, 20, 96, 12, Color(0.9, 0.75, 0.5))
+		else:
+			text_at("R READY Lv.%d" % ability_level, 20, 96, 12, Color(0.4, 1.0, 0.7))
+	elif ability_time > 0.0:
+		text_at("R SHIELD: %.1fs" % ability_time, 20, 96, 19, Color(0.3, 1.0, 1.0))
+	elif ability_cooldown > 0.0:
+		text_at("R RECHARGE: %.1fs" % ability_cooldown, 20, 96, 19, Color(0.9, 0.75, 0.5))
+	else:
+		text_at("R SHIELD READY (Lv.%d)" % ability_level, 20, 96, 19, Color(0.4, 1.0, 0.7))
+	draw_brimstone_skill_hud()
+
+func draw_game_pause_overlay() -> void:
+	if game_paused and (state in ["playing", "intermission", "boss_intro", "boss_rewards", "pre_boss_shop_wait", "podgorica_intro"] or state.begins_with("final_")):
+		draw_rect(Rect2(0, 0, W, H), Color(0.0, 0.02, 0.06, 0.78))
+		if pause_screen == "options":
+			draw_options_menu(true)
+		elif pause_screen == "bindings":
+			draw_bindings_menu()
+		elif pause_screen == "confirm":
+			draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+			draw_rect(Rect2(65, 319, 590, 308), Color(0.06, 0.11, 0.23, 0.99))
+			draw_rect(Rect2(65, 319, 590, 5), Color(0.97, 0.57, 0.30))
+			text_at("ARE YOU SURE?", 203, 381, 34, Color(1.0, 0.85, 0.70))
+			text_at("If you leave now, all unsaved", 114, 435, 22)
+			text_at("progress will be lost.", 218, 468, 22)
+			text_at("Your last checkpoint stays saved.", 139, 508, 18, Color(0.69, 0.89, 1.0))
+			for choice in range(2):
+				var selected := pause_confirm_yes == (choice == 0)
+				var x := 157.0 + float(choice) * 226.0
+				draw_rect(Rect2(x, 533, 185, 55), Color(0.68, 0.25, 0.25) if selected and choice == 0 else (Color(0.15, 0.50, 0.45) if selected else Color(0.12, 0.19, 0.29)))
+				text_at("YES" if choice == 0 else "NO", x + 66.0, 571, 26, Color.WHITE)
+			draw_set_transform(Vector2.ZERO)
+		else:
+			draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+			draw_rect(Rect2(122, 285, 476, 374), Color(0.06, 0.12, 0.23, 0.99))
+			draw_rect(Rect2(122, 285, 476, 5), Color(0.28, 0.78, 1.0))
+			text_at("GAME PAUSED", 222, 358, 35, Color(0.9, 0.96, 1.0))
+			for i in range(3):
+				var label: String = ["RESUME", "OPTIONS", "MAIN MENU"][i]
+				var y := 391.0 + float(i) * 65.0
+				draw_rect(Rect2(173, y, 375, 52), Color(0.17, 0.48, 0.67) if pause_menu_selection == i else Color(0.09, 0.17, 0.29))
+				text_at(label, 268 if i != 2 else 254, y + 34, 25)
+			text_at("ARROWS / ENTER SELECT   ESC RESUME", 160, 623, 16, Color(0.73, 0.88, 1.0))
+			draw_set_transform(Vector2.ZERO)
+
 func _draw() -> void:
+	MINIBOSS_ART.hide(self)
+	if state == "cinematic_intro":
+		draw_rect(Rect2(0,0,W,H),Color.BLACK)
+		return
+	sync_level_intro()
+	if FINAL_ART.draw(self) or ORB_PROGRESS.draw(self) or SR_FLOW.draw(self) or MAC_FLOW.draw(self): return
+	if state == "montenegro_travel":
+		draw_montenegro_travel()
+		return
 	if state == "menu_confirm_new":
 		draw_new_game_confirmation()
 		return
@@ -4755,156 +6094,132 @@ func _draw() -> void:
 			text_at("CPU frame %.1f ms [F3]" % frame_ms_scores, 490.0, 288.0, 15, Color(0.84, 0.91, 1.0))
 		return
 	
-	var is_playfield := state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait"]
-	var has_animated_port := is_playfield and (in_bosnia() or city_name() in ["ZADAR", "RIJEKA", "SPLIT", "OSIJEK", "ZAGREB"])
-	if has_animated_port:
-		if in_bosnia():
-			if city_name() == "MOSTAR":
-				draw_mostar_background()
-			elif city_name() == "NEUM":
-				draw_neum_background()
-			elif city_name() == "SARAJEVO":
-				draw_sarajevo_background()
-			elif city_name() == "BANJA LUKA":
-				draw_banja_luka_background()
-			elif city_name() == "TUZLA":
-				draw_tuzla_background()
-			else:
-				draw_bosnia_stage_background()
-		elif city_name() == "ZADAR":
-			draw_zadar_background()
-		elif city_name() == "RIJEKA":
-			draw_rijeka_background()
-		elif city_name() == "SPLIT":
-			draw_split_background()
-		elif city_name() == "OSIJEK":
-			draw_osijek_background()
-		else:
-			draw_zagreb_background()
+	var is_playfield := state in ["shop", "playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait", "brimstone_complete", "brimstone_trial", "podgorica_intro"]
+	var has_animated_port := is_playfield and (in_serbia() or in_macedonia() or in_bosnia() or city_name() in ["ZADAR", "RIJEKA", "SPLIT", "OSIJEK", "ZAGREB"])
+	if has_animated_port: draw_campaign_background()
 
 	# Both animated backdrops are opaque; skip ornamental stars behind them.
 	if not has_animated_port:
 		for star in stars:
 			draw_circle(star, 1.5, Color(0.45, 0.65, 0.9, 0.55))
-	text_at("%s LVL %d/%d WAVE %d/%d SCORE %d" % [city_name(), level, MAX_LEVEL, waves_spawned, waves_for_level(), score], 20, 35, 18)
-	# The same little blue ship silhouette used for the player represents lives.
-	var life_icon := PackedVector2Array([Vector2(36, 43), Vector2(24, 67), Vector2(36, 62), Vector2(48, 67)])
-	draw_colored_polygon(life_icon, Color(0.2, 0.8, 1.0))
-	draw_circle(Vector2(36, 58), 3.2, Color(1.0, 0.9, 0.3))
-	text_at("x%d     SCRAP %d" % [lives, scrap], 61, 66, 21, Color(0.8, 0.95, 0.7))
-	text_at("BEST %d" % maxi(score, int(high_scores[0]["score"]) if not high_scores.is_empty() else 0), 480, 66, 19, Color(1.0, 0.88, 0.5))
-	if debug_run:
-		text_at("DEBUG RUN", 570, 132, 16, Color(1.0, 0.65, 0.35))
-	if god_mode:
-		text_at("GOD MODE / ONE SHOT [O]", 440, 101, 17, Color(0.35, 1.0, 0.68))
-	for orb_i in range(4):
-		var orb_color: Color = ORB_COLORS[orb_i]
-		draw_circle(Vector2(360.0 + float(orb_i) * 24.0, 59.0), 8.0, orb_color if (collected_orb_mask & (1 << orb_i)) != 0 else Color(0.2, 0.25, 0.34))
-	if boss_active and not boss.is_empty():
-		# The boss bars start at x=150; keep the shield readout in the left gutter.
-		if ability_time > 0.0:
-			text_at("R ACTIVE %.1fs" % ability_time, 20, 96, 12, Color(0.3, 1.0, 1.0))
-		elif ability_cooldown > 0.0:
-			text_at("R CD %.1fs" % ability_cooldown, 20, 96, 12, Color(0.9, 0.75, 0.5))
-		else:
-			text_at("R READY Lv.%d" % ability_level, 20, 96, 12, Color(0.4, 1.0, 0.7))
-	elif ability_time > 0.0:
-		text_at("R SHIELD: %.1fs" % ability_time, 20, 96, 19, Color(0.3, 1.0, 1.0))
-	elif ability_cooldown > 0.0:
-		text_at("R RECHARGE: %.1fs" % ability_cooldown, 20, 96, 19, Color(0.9, 0.75, 0.5))
-	else:
-		text_at("R SHIELD READY (Lv.%d)" % ability_level, 20, 96, 19, Color(0.4, 1.0, 0.7))
+	if level != BRIMSTONE.LEVEL or brimstone_trial_stage != 2:
+		draw_combat_status_hud()
 	if not active_multipliers.is_empty():
-		draw_rect(Rect2(385, 168, 316, 65), Color(0.17, 0.10, 0.26, 0.90))
-		text_at("SCORE x%d" % score_multiplier(), 399, 195, 24, Color(1.0, 0.85, 0.35))
-		text_at("%.1fs remaining" % multiplier_time_left(), 400, 220, 17, Color(0.95, 0.85, 1.0))
-	if state == "playing" or state == "intermission" or state == "boss_intro" or state == "boss_rewards" or state == "pre_boss_shop_wait":
-		if invulnerable <= 0.0 or int(float(Time.get_ticks_msec()) / 100.0) % 2 == 0:
+		draw_rect(Rect2(W-330, 168, 316, 65), Color(0.17, 0.10, 0.26, 0.90))
+		text_at("SCORE x%d" % score_multiplier(), W-316, 195, 24, Color(1.0, 0.85, 0.35))
+		text_at("%.1fs remaining" % multiplier_time_left(), W-315, 220, 17, Color(0.95, 0.85, 1.0))
+	if state == "playing" or state == "intermission" or state == "boss_intro" or state == "boss_rewards" or state == "pre_boss_shop_wait" or state == "podgorica_intro":
+		if (brimstone_trial_stage > 0 and brimstone_trial_stage != 2) or invulnerable <= 0.0 or int(float(Time.get_ticks_msec()) / 100.0) % 2 == 0 or (montenegro_just_arrived and level_time < 1.0):
 			
 			draw_player_ship_25d(Vector2(player_x, PLAYER_Y))
 
 		if ability_time > 0.0:
 			draw_arc(Vector2(player_x, PLAYER_Y), 43.0, 0.0, TAU, 48, Color(0.3, 0.95, 1.0, 0.95), 5.0)
 	for bullet in player_bullets:
+		if bullet.get("arc_pulse",false): continue
 		var shot_pos: Vector2 = bullet["pos"]
 		var shot_velocity: Vector2 = bullet["velocity"]
 		var direction := shot_velocity.normalized()
-		if bool(bullet.get("plasma", false)):
-			# Large bright green oval plasma bolt with a hot center and trailing glow.
-			draw_line(shot_pos - direction * 23.0, shot_pos, Color(0.14, 0.95, 0.62, 0.40), 19.0, true)
-			draw_circle(shot_pos, 15.0, Color(0.12, 0.65, 0.55, 0.48))
-			draw_circle(shot_pos, 10.0, Color(0.24, 1.0, 0.67))
-			draw_circle(shot_pos, 5.0, Color(0.91, 1.0, 0.82))
-		elif bool(bullet.get("arc", false)):
-			var tail: Vector2 = shot_pos - direction * 47.0
-			var head: Vector2 = shot_pos + direction * 47.0
-			draw_arc_zap(tail, head, 1.0, shot_pos.y)
-			draw_circle(head, 7.0, Color(0.42, 0.89, 1.0, 0.55))
-			draw_circle(head, 3.0, Color.WHITE)
-
+		if bool(bullet.get("arc",false)):
+			draw_arc_zap(shot_pos-direction*35,shot_pos+direction*35,1.0,shot_pos.y)
 		else:
-			draw_line(shot_pos - direction * 11.0, shot_pos + direction * 11.0, bullet.get("color", Color(1.0, 0.92, 0.25)), 6.0, true)
+			FINAL_LOOK.projectile(self,bullet)
+		if bool(bullet.get("brimstone",false)):
+			FINAL_LOOK.fire_coating(self,bullet,level_time)
 	for shot in enemy_bullets:
-		draw_circle(shot, 7.0, Color(1.0, 0.3, 0.18))
+		draw_circle(shot, 8.0, Color(.04,.045,.09))
+		draw_circle(shot, 6.5, Color(1.0,.30,.16))
+		draw_circle(shot+Vector2(-1,-1), 2.6, Color(1,.92,.60))
 	for bullet in radial_bullets:
+		if bullet.get("homing",false):
+			MAC_COMBAT.draw_homing(self,bullet)
+			continue
 		var radial_pos: Vector2 = bullet["pos"]
 		if radial_pos.x < -10.0 or radial_pos.x > W + 10.0 or radial_pos.y < -10.0 or radial_pos.y > H + 10.0:
 			continue
-		draw_circle(radial_pos, 9.0, bullet.get("color", Color(1.0, 0.35, 0.65)))
-		draw_circle(radial_pos, 4.0, Color(1.0, 0.88, 0.7))
+		draw_mesh(BOSS_PROJECTILE_VISUALS.mesh_for(bullet.get("color",Color(1.0,.35,.65))),null,Transform2D(0.0,radial_pos))
 	for enemy in enemies:
 		var pos: Vector2 = enemy["pos"]
+		if enemy.get("nm_waiting",false): continue
 		# Visibility check affects rendering only: off-screen enemies still fly,
 		# shoot, take damage and count toward level completion as before.
 		if pos.x < -58.0 or pos.x > W + 58.0 or pos.y < -58.0 or pos.y > H + 58.0:
 			continue
+		var enemy_kind := int(enemy["kind"])
+		var enemy_visual_scale := ENEMY_VISUALS.scale_for(enemy_kind,is_croatian_tank(enemy))
+		if level == BRIMSTONE.LEVEL:
+			PODGORICA_ART.enemy(self,enemy,level_time)
+			continue
+		if int(enemy["kind"]) >= 10:
+			SR_ART.draw_enemy(self,enemy)
+			continue
+		if int(enemy["kind"]) >= 6:
+			MACEDONIA.draw_enemy(self,enemy,level_time)
+			continue
+		if int(enemy["kind"]) in [0,2,3,5]:
+			draw_horde_light_enemy(pos,int(enemy["kind"]),enemy_visual_scale)
+			continue
+		if enemy_kind == 1 and is_croatian_tank(enemy) and CACHED_COMBAT_ART.tank(self,enemy,enemy_visual_scale): continue
 		match int(enemy["kind"]):
 			0:
-				draw_jellyfish_25d(pos)
+				draw_jellyfish_25d(pos,NAN,NAN,enemy_visual_scale)
 			1:
 				if is_croatian_tank(enemy):
-					draw_crab_25d(coral_colossus_draw_position(enemy), maxi(0, ceili(float(enemy["hp"]))), ceili(float(enemy.get("visual_armor_max_hp", enemy["hp"]))))
+					draw_crab_25d(coral_colossus_draw_position(enemy), maxi(0, ceili(float(enemy["hp"]))), ceili(float(enemy.get("visual_armor_max_hp", enemy["hp"]))),enemy_visual_scale)
 				else:
-					draw_crab_25d(pos)
+					draw_crab_25d(pos,-1,0,enemy_visual_scale)
 			2:
-				draw_eel_25d(pos)
+				draw_eel_25d(pos,NAN,NAN,enemy_visual_scale)
 			3:
-				draw_atlantean_lancer(pos)
+				draw_atlantean_lancer(pos,enemy_visual_scale)
 			4:
-				draw_coral_colossus(coral_colossus_draw_position(enemy), int(enemy.get("armor_left", 3)), in_bosnia())
+				draw_coral_colossus(coral_colossus_draw_position(enemy), int(enemy.get("armor_left", 3)), in_bosnia(),enemy_visual_scale)
 			5:
-				draw_abyssal_siren(pos)
+				draw_abyssal_siren(pos,NAN,enemy_visual_scale)
 	if boss_active and not boss.is_empty():
 		var pos: Vector2 = boss["pos"]
 		draw_boss_25d(pos)
+		var boss_bar_width := minf(840.0,W*.62)
+		var boss_bar_left := (W-boss_bar_width)*0.5
 		if spin_countdown > 0.0:
-			draw_arc(pos, 106.0, 0.0, TAU, 64, Color(1.0, 0.25, 0.65, 0.9), 5.0)
-			text_at("360 ATTACK!  R SHIELD!", 201, 230, 25, Color(1.0, 0.5, 0.65))
-		if level != CROATIA_FINAL_LEVEL and boss_warning_time > 0.0:
+			if MINIBOSS_ATTACKS.applies(self):
+				MINIBOSS_ATTACKS.draw_warning(self)
+			else:
+				draw_arc(pos, boss_shield_radius()+6.0, 0.0, TAU, 64, Color(1.0, 0.25, 0.65, 0.9), 5.0)
+				text_at("360 ATTACK!  R SHIELD!", 201, 230, 25, Color(1.0, 0.5, 0.65))
+		if in_serbia() and boss_warning_time > 0:
+			SR_COMBAT.draw_warning(self)
+		elif in_macedonia() and boss_warning_time > 0.0:
+			MAC_COMBAT.draw_warning(self)
+		elif level != CROATIA_FINAL_LEVEL and boss_warning_time > 0.0:
 			# Keep the regular lieutenants' aimed-shot telegraph; hide it for the final Guardian.
-			draw_rect(Rect2(boss_warning_x - 25.0, 215.0, 50.0, H - 295.0), Color(1.0, 0.16, 0.1, 0.16))
-			draw_line(Vector2(boss_warning_x, 215.0), Vector2(boss_warning_x, H - 80.0), Color(1.0, 0.35, 0.25, 0.7), 2.0)
+			draw_rect(Rect2(boss_warning_x - 47.0,boss_attack_origin(Vector2(0,38)).y,94.0,maxf(0,H-80.0-boss_attack_origin(Vector2(0,38)).y)), Color(1.0, 0.16, 0.1, 0.16))
+			draw_line(Vector2(boss_warning_x,boss_attack_origin(Vector2(0,38)).y), Vector2(boss_warning_x, H - 80.0), Color(1.0, 0.35, 0.25, 0.7), 2.0)
 		# HP remains the main red bar. Separate shield HP segments sit directly below it.
-		draw_rect(Rect2(150, 85, 420, 12), Color(0.25, 0.25, 0.35))
-		draw_rect(Rect2(150, 85, 420 * clampf(float(boss["hp"]) / float(boss["max_hp"]), 0.0, 1.0), 12), Color(0.9, 0.25, 0.3))
-		var shield_max := 4 if level == CROATIA_FINAL_LEVEL else 2
-		var shield_segment_width := 420.0 / float(shield_max)
+		draw_rect(Rect2(boss_bar_left, 85, boss_bar_width, 12), Color(0.25, 0.25, 0.35))
+		draw_rect(Rect2(boss_bar_left, 85, boss_bar_width * clampf(float(boss["hp"]) / float(boss["max_hp"]), 0.0, 1.0), 12), Color(0.9, 0.25, 0.3))
+		var shield_max := 2
+		var shield_segment_width := boss_bar_width / float(shield_max)
 		var shield_fraction := clampf(boss_shield_hp / maxf(1.0, boss_shield_max_hp), 0.0, 1.0)
-		draw_rect(Rect2(150, 102, 420, 9), Color(0.09, 0.19, 0.31))
+		draw_rect(Rect2(boss_bar_left, 102, boss_bar_width, 9), Color(0.09, 0.19, 0.31))
 		for shield_segment in range(shield_max):
-			var segment_left := 150.0 + float(shield_segment) * shield_segment_width
+			var segment_left := boss_bar_left + float(shield_segment) * shield_segment_width
 			var segment_fill := clampf(shield_fraction * float(shield_max) - float(shield_segment), 0.0, 1.0)
 			draw_rect(Rect2(segment_left + 2.0, 103.0, shield_segment_width - 4.0, 7.0), Color(0.12, 0.24, 0.36))
 			if segment_fill > 0.0:
 				draw_rect(Rect2(segment_left + 2.0, 103.0, (shield_segment_width - 4.0) * segment_fill, 7.0), Color(0.27, 0.83, 1.0))
 		var shield_hp_text := "%d/%d" % [ceili(boss_shield_hp), ceili(boss_shield_max_hp)]
 		var boss_status := "ZONE GUARDIAN | SHIELD: %s HP" % shield_hp_text if level == CROATIA_FINAL_LEVEL else ("DROWNED KING | SHIELD: %s HP" % shield_hp_text if level == BOSNIA_FINAL_LEVEL else "CITY GUARDIAN | SHIELD: %s HP" % shield_hp_text)
-		text_at(boss_status, 155, 135, 18)
+		if in_serbia(): boss_status = SERBIA.BOSSES[SERBIA.city(level,sr_route)]+" | SHIELD: "+shield_hp_text
+		if in_macedonia(): boss_status = MACEDONIA.BOSSES[MACEDONIA.city(level,nm_route)]+" | SHIELD: "+shield_hp_text
+		text_at(boss_status, boss_bar_left+24.0, 135, 16 if in_macedonia() else 18)
+		if in_macedonia():
+			var phase_label: String = ["ORICHALC BARRAGE","TWIN SPIRAL","RIFT SIEGE"][clampi(boss_phase,1,3)-1] if level == MACEDONIA.LAST else ("ARMORED" if boss_phase == 1 else "EXPOSED CORE")
+			text_at("PHASE %d — %s" % [boss_phase,phase_label],185,158,13,Color(1,.79,.4))
 	for drop in drops:
 		var pos: Vector2 = drop["pos"]
 		if drop.get("kind", "scrap") == "multiplier":
-			draw_circle(pos, 21.0, Color(0.75, 0.32, 0.97))
-			draw_arc(pos, 20.0, 0.0, TAU, 28, Color(1.0, 0.84, 0.3), 3.0)
+			draw_texture_rect_region(CACHED_COMBAT_ART.EFFECT_ATLAS,Rect2(pos-Vector2.ONE*(80.0/3),Vector2.ONE*(160.0/3)),CACHED_COMBAT_ART.tile_rect(87))
 			text_at("x%d" % int(drop["factor"]), pos.x - 15.0, pos.y + 7.0, 22, Color.WHITE)
 		elif drop.get("kind", "scrap") == "white_orb":
 			draw_circle(pos, 23.0, Color(0.5, 0.78, 1.0, 0.55))
@@ -4927,22 +6242,37 @@ func _draw() -> void:
 		elif drop.get("kind", "scrap") == "triple_shot":
 			draw_weapon_pickup_ship(pos, 3, Color(0.56, 0.26, 0.79))
 		else:
-			draw_circle(pos, 9.0, Color(0.95, 0.82, 0.25))
-			draw_circle(pos, 4.0, Color(0.45, 0.3, 0.08))
+			CACHED_COMBAT_ART.circle(self,pos, 9.0, Color(0.95, 0.82, 0.25))
+			CACHED_COMBAT_ART.circle(self,pos, 4.0, Color(0.45, 0.3, 0.08))
 	for arc_fx in arc_lightning_effects:
 		var from_pos: Vector2 = arc_fx["from"]
 		var to_pos: Vector2 = arc_fx["to"]
-		var alpha: float = clampf(float(arc_fx["time"]) / 0.23, 0.0, 1.0)
+		var alpha: float = clampf(float(arc_fx["time"]) / float(arc_fx.get("duration",.23)), 0.0, 1.0)
 		if bool(arc_fx.get("impact", false)):
 			draw_arc_burst(to_pos, alpha)
 		else:
-			draw_arc_zap(from_pos, to_pos, alpha, from_pos.x + from_pos.y)
+			draw_arc_zap(from_pos, to_pos, alpha, float(arc_fx.get("seed",from_pos.x+from_pos.y)),bool(arc_fx.get("brimstone",false)))
+			if arc_fx.get("brimstone", false):
+				draw_arc_zap(from_pos+Vector2(2,1),to_pos+Vector2(2,1),alpha*.25,float(arc_fx.get("seed",0))+19)
+				draw_circle(to_pos,7,Color(1,.4,.03,alpha*.65))
 			draw_arc_burst(to_pos, alpha * 0.85)
 	draw_armor_fragments()
 	draw_coral_armor_feedback()
 	draw_enemy_destructions()
+	for impact in brimstone_impacts:
+		BRIMSTONE.draw_impact(self, impact["pos"], float(impact["time"]))
 	for effect in explosions:
 		var pos: Vector2 = effect["pos"]
+		if effect.get("plasma",false):
+			var fade := clampf(float(effect["time"])/.24,0,1)
+			var radius := 8+(1-fade)*34
+			draw_circle(pos,radius,Color(.1,1,.65,fade*.2))
+			draw_arc(pos,radius,0,TAU,20,Color(.3,1,.72,fade),3,true)
+			draw_circle(pos,6*fade,Color(.9,1,.94,fade))
+			for ray in range(8):
+				var direction := Vector2.from_angle(ray*TAU/8)
+				draw_line(pos+direction*radius*.6,pos+direction*radius*1.3,Color(.4,1,.78,fade),2,true)
+			continue
 		draw_arc(pos, 30.0 * float(effect["time"]) / 0.3 + 8.0, 0, TAU, 20, Color(1.0, 0.68, 0.2), 4.0)
 	for bonus in bonus_popups:
 		var label_pos: Vector2 = bonus["pos"]
@@ -4952,12 +6282,42 @@ func _draw() -> void:
 		var label_x: float = clampf(label_pos.x - label_width * 0.5 + 37.0, 8.0, W - label_width - 8.0)
 		var popup_color: Color = bonus.get("color", Color(1.0, 0.88, 0.25))
 		text_at(bonus_text, label_x, label_pos.y, 27, Color(popup_color.r, popup_color.g, popup_color.b, opacity))
+	if in_macedonia() and not boss_active: text_at(MACEDONIA.SCENERY.title(MACEDONIA.city(level,nm_route),city_mission()),20,158,14,Color(.72,.85,.86))
+	if level == BRIMSTONE.LEVEL and brimstone_trial_stage == 2:
+		# Entering enemies fly behind the status strip instead of hiding its labels.
+		draw_rect(Rect2(0,0,W,180),Color(.025,.065,.11,.98))
+		draw_combat_status_hud()
 	draw_ship_status_hud()
+	draw_brimstone_mission_hud()
+	draw_survival_wave_warning()
+	draw_podgorica_intro()
+	COMBAT_PROGRESS.draw_completion(self)
+	if in_macedonia() and state == "boss_rewards":
+		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+		text_at(city_name()+" LIBERATED",150,213,27,Color(.52,1,.78))
+		text_at("COLLECT THE WHITE ORB" if level == 71 and not macedonia_white_orb_secured else "COLLECT REWARDS",215 if level == 71 else 245,244,18,Color(.74,.9,1))
+		draw_set_transform(Vector2.ZERO)
+	if state in ["brimstone_briefing", "brimstone_complete"]:
+		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+		draw_rect(Rect2(35,325,650,275),Color(0.035,0.07,0.13,0.98))
+		draw_rect(Rect2(35,325,650,5),Color(1.0,0.42,0.08))
+		text_at("NEW MISSION: OPERATION BRIMSTONE" if state == "brimstone_briefing" else "OPERATION BRIMSTONE COMPLETE",65,390,23,Color(1.0,0.75,0.28))
+		text_at("PODGORICA, MONTENEGRO - LEVEL 51",77,438,22)
+		text_at("Survive 10 minutes while the Cannon is completed." if state == "brimstone_briefing" else "BRIMSTONE skill unlocked. Podgorica is safe.",66,480,19)
+		text_at("ENTER - BEGIN OPERATION" if state == "brimstone_briefing" else "RETURNING TO VELEBIT HQ   ENTER / N - CONTINUE",65,554,18,Color(0.5,0.9,1.0))
+		draw_set_transform(Vector2.ZERO)
 	if state == "boss_intro":
+		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 		# Separate lieutenant announcement instead of an abrupt boss spawn.
 		draw_rect(Rect2(42, 338, 636, 190), Color(0.08, 0.07, 0.17, 0.94))
 		draw_rect(Rect2(42, 338, 636, 5), Color(0.8, 0.36, 0.94))
-		if level == CROATIA_FINAL_LEVEL:
+		if in_serbia():
+			text_at(SERBIA.BOSSES[SERBIA.city(level,sr_route)],130,421,27,Color(1,.8,.3))
+			text_at("PREPARE FOR BATTLE",200,478,26)
+		elif in_macedonia():
+			text_at(MACEDONIA.BOSSES[MACEDONIA.city(level,nm_route)],95,421,24,Color(1,.8,.3))
+			text_at("PREPARE FOR BATTLE",200,478,26)
+		elif level == CROATIA_FINAL_LEVEL:
 			text_at("THE GUARDIAN HAS COME", 136, 405, 29, Color(1.0, 0.91, 0.9))
 			text_at("TO DEAL WITH YOU", 198, 448, 29, Color(1.0, 0.74, 0.77))
 			text_at("PERSONALLY", 259, 492, 33, Color(1.0, 0.53, 0.62))
@@ -4965,22 +6325,21 @@ func _draw() -> void:
 			text_at("THE GUARDIAN OF THIS ZONE", 85, 403, 29, Color(0.95, 0.85, 1.0))
 			text_at("HAS SENT HIS LIEUTENANT", 103, 445, 28, Color(0.95, 0.85, 1.0))
 			text_at("TO DEAL WITH YOU", 207, 487, 29, Color(1.0, 0.65, 0.75))
-	if state == "intermission" and level_transition_time <= LEVEL_TITLE_SECONDS:
-		# First 10 seconds are silent; only show the level title near wave entry.
-		draw_rect(Rect2(144, 369, 432, 114), Color(0.04, 0.10, 0.23, 0.87))
-		draw_rect(Rect2(144, 369, 432, 4), Color(0.25, 0.73, 1.0))
-		var level_title := "%s - LEVEL %d" % [city_name(), level]
-		var title_size := 35
-		var title_width := font.get_string_size(level_title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
-		text_at(level_title, (W - title_width) / 2.0, 442, title_size, Color(0.92, 0.97, 1.0))
-	if state == "boss_rewards" and level == CROATIA_FINAL_LEVEL:
+		draw_set_transform(Vector2.ZERO)
+	if state == "boss_rewards" and level in [CROATIA_FINAL_LEVEL, BOSNIA_FINAL_LEVEL]:
+		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 		# Keep this message visible even before the white orb is collected.
 		draw_rect(Rect2(156.0, 205.0, 408.0, 63.0), Color(0.06, 0.16, 0.23, 0.88))
-		text_at("ZONE LIBERATED", 195, 249, 33, Color(0.61, 1.0, 0.74))
+		if level == BOSNIA_FINAL_LEVEL:
+			text_at("BOSNIA LIBERATED",180,249,30,Color(0.61,1.0,0.74))
+		else:
+			text_at("ZONE LIBERATED",195,249,33,Color(0.61,1.0,0.74))
+		draw_set_transform(Vector2.ZERO)
 		draw_final_orb_speech()
 	if state == "shop":
+		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 		draw_rect(Rect2(52, 165, 616, 620), Color(0.07, 0.12, 0.23, 0.96))
-		text_at("PRE-BOSS SHOP - %s" % city_name() if pre_boss_shop else "%s LIBERATED!" % city_name(), 136, 250, 27)
+		text_at("%s - LEVEL %d SHOP" % [city_name(),level] if nm_shop_mode == "level" else ("LEVEL 51 - RETRY SHOP" if is_survival_retry_shop() else ("PRE-BOSS SHOP - %s" % city_name() if pre_boss_shop else "%s LIBERATED!" % city_name())), 80 if nm_shop_mode == "level" else 136, 250, 27)
 		text_at("SCRAP: %d" % scrap, 250, 296, 26, Color(0.95, 0.85, 0.3))
 		if speed_level >= 4:
 			text_at("1 - Extra Speed: MAX", 105, 353, 22)
@@ -4990,7 +6349,9 @@ func _draw() -> void:
 			text_at("2 - Rate of Fire: MAX", 105, 407, 22)
 		else:
 			text_at("2 - Rate of Fire Lv.%d/4 (%d)" % [rate_level, upgrade_cost(2)], 105, 407, 22)
-		if damage_level >= 3:
+		if is_survival_retry_shop() and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
+			text_at("3 - Double Shot: STRONGER EQUIPPED", 105, 461, 19, Color(0.25, 0.66, 1.0))
+		elif damage_level >= 3:
 			text_at("3 - Double Shot: OWNED", 105, 461, 22, Color(0.25, 0.66, 1.0))
 		else:
 			text_at("3 - Double Shot (%d Scrap)" % upgrade_cost(3), 105, 461, 22, Color(0.25, 0.66, 1.0))
@@ -5009,9 +6370,11 @@ func _draw() -> void:
 		text_at("SHIP SPEED  %d px/s  Lv.%d/4" % [int(BASE_SPEED + speed_level * SPEED_STEP), speed_level], 105, 662, 16, Color(0.55, 0.83, 1.0))
 		text_at("FIRE RATE  %.2f shots/s  Lv.%d/4" % [shots_per_second(), rate_level], 105, 682, 16, Color(1.0, 0.65, 0.5))
 		text_at("%s  |  SHIELD Lv.%d/3" % [equipped_weapon_name(), ability_level], 105, 703, 16, Color(0.6, 0.96, 0.76))
-		text_at("ENTER - FACE THE GUARDIAN" if pre_boss_shop else ("ENTER - View results" if level >= MAX_LEVEL else "ENTER - Next mission"), 137, 743, 18, Color(0.4, 0.9, 1.0))
+		text_at("ENTER - BEGIN LEVEL %d" % level if nm_shop_mode == "level" else ("ENTER - RETRY LEVEL 51" if is_survival_retry_shop() else ("ENTER - FACE THE GUARDIAN" if pre_boss_shop else ("ENTER - View results" if level >= MAX_LEVEL else "ENTER - Next mission"))), 137, 743, 18, Color(0.4, 0.9, 1.0))
 		text_at("M / ESC - MAIN MENU (SAVED)", 163, 766, 15, Color(0.74, 0.95, 0.79))
+		draw_set_transform(Vector2.ZERO)
 	elif state == "gameover" or state == "victory":
+		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 		if state == "victory" and not awaiting_score_name and not victory_show_scores:
 			draw_campaign_finale()
 		else:
@@ -5020,38 +6383,16 @@ func _draw() -> void:
 				text_at("BOSNIA LIBERATED!" if in_bosnia() else "CROATIA LIBERATED!", 186, 174, 29, Color(0.45, 1.0, 0.7))
 			else:
 				text_at("GAME OVER", 258, 174, 29, Color(1.0, 0.35, 0.4))
+		draw_set_transform(Vector2.ZERO)
 	if state == "hq_dialogue":
-		draw_rect(Rect2(35, 90, 650, 775), Color(0.025, 0.07, 0.13, 0.97))
-		draw_rect(Rect2(35, 90, 650, 5), Color(0.27, 0.82, 1.0))
-		text_at("HEADQUARTERS - DEBRIEFING", 115, 163, 28, Color(0.67, 0.92, 1.0))
-		var speaker: String = String(HQ_SPEAKERS[hq_dialogue_index])
-		var line: String = String(HQ_LINES[hq_dialogue_index])
-		if speaker == "ONE WEEK LATER":
-			text_at("ONE WEEK LATER", 185, 444, 38, Color(0.93, 0.87, 0.59))
-		else:
-			text_at(speaker + ":", 85, 286, 28, Color(1.0, 0.82, 0.48) if speaker == "CAPTAIN" else Color(0.48, 0.88, 1.0))
-			var words: PackedStringArray = line.split(" ")
-			var current: String = ""
-			var y: float = 346.0
-			for word in words:
-				var candidate: String = current + (" " if not current.is_empty() else "") + word
-				if font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x > 530.0 and not current.is_empty():
-					text_at(current, 86, y, 21)
-					y += 39.0
-					current = word
-				else:
-					current = candidate
-			if not current.is_empty():
-				text_at(current, 86, y, 21)
-		text_at("ENTER / SPACE - NEXT    AUTO ADVANCE", 143, 807, 18, Color(0.56, 0.98, 0.79))
-		text_at("%d / %d" % [hq_dialogue_index + 1, HQ_LINES.size()], 315, 752, 16, Color(0.66, 0.8, 0.95))
+		draw_hq_debriefing()
 	if state == "shop_arrival":
 		if departure_destination == "hq":
 			draw_hq_flight_map()
 		else:
 			# Fluid six-second departure. Begin EXACTLY at the player's current
 			# position: no snap to center and no full-screen cut at t=0.
-			var duration: float = HQ_FLIGHT_SECONDS if departure_destination == "hq" else SHOP_ARRIVAL_SECONDS
+			var duration: float = hq_flight_seconds() if departure_destination == "hq" else SHOP_ARRIVAL_SECONDS
 			var flight_t: float = clampf(shop_arrival_elapsed / duration, 0.0, 1.0)
 			var boost_t: float = clampf(shop_arrival_elapsed / (duration * 0.75), 0.0, 1.0)
 			# Smooth throttle rise and strong late acceleration, continuous velocity.
@@ -5067,34 +6408,8 @@ func _draw() -> void:
 			draw_rect(Rect2(0.0, 0.0, W, H), Color(0.015, 0.04, 0.08, fade_amount))
 	if state in ["playing", "intermission", "boss_intro", "boss_rewards", "pre_boss_shop_wait", "shop"]:
 		text_at("M music %s [%d%%]  [ ] volume   , . SFX [%d%%]" % ["ON" if music_enabled else "OFF", int(music_volume * 100.0), int(sfx_volume * 100.0)], 19, H - 42, 15, Color(0.74, 0.90, 1.0))
-	if game_paused and state in ["playing", "intermission", "boss_intro", "boss_rewards", "pre_boss_shop_wait"]:
-		draw_rect(Rect2(0, 0, W, H), Color(0.0, 0.02, 0.06, 0.78))
-		if pause_screen == "options":
-			draw_options_menu(true)
-		elif pause_screen == "bindings":
-			draw_bindings_menu()
-		elif pause_screen == "confirm":
-			draw_rect(Rect2(65, 319, 590, 308), Color(0.06, 0.11, 0.23, 0.99))
-			draw_rect(Rect2(65, 319, 590, 5), Color(0.97, 0.57, 0.30))
-			text_at("ARE YOU SURE?", 203, 381, 34, Color(1.0, 0.85, 0.70))
-			text_at("If you leave now, all unsaved", 114, 435, 22)
-			text_at("progress will be lost.", 218, 468, 22)
-			text_at("Your last checkpoint stays saved.", 139, 508, 18, Color(0.69, 0.89, 1.0))
-			for choice in range(2):
-				var selected := pause_confirm_yes == (choice == 0)
-				var x := 157.0 + float(choice) * 226.0
-				draw_rect(Rect2(x, 533, 185, 55), Color(0.68, 0.25, 0.25) if selected and choice == 0 else (Color(0.15, 0.50, 0.45) if selected else Color(0.12, 0.19, 0.29)))
-				text_at("YES" if choice == 0 else "NO", x + 66.0, 571, 26, Color.WHITE)
-		else:
-			draw_rect(Rect2(122, 285, 476, 374), Color(0.06, 0.12, 0.23, 0.99))
-			draw_rect(Rect2(122, 285, 476, 5), Color(0.28, 0.78, 1.0))
-			text_at("GAME PAUSED", 222, 358, 35, Color(0.9, 0.96, 1.0))
-			for i in range(3):
-				var label: String = ["RESUME", "OPTIONS", "MAIN MENU"][i]
-				var y := 391.0 + float(i) * 65.0
-				draw_rect(Rect2(173, y, 375, 52), Color(0.17, 0.48, 0.67) if pause_menu_selection == i else Color(0.09, 0.17, 0.29))
-				text_at(label, 268 if i != 2 else 254, y + 34, 25)
-			text_at("ARROWS / ENTER SELECT   ESC RESUME", 160, 623, 16, Color(0.73, 0.88, 1.0))
+	draw_game_pause_overlay()
+	if nm_weapons_unlocked and state == "playing": text_at("8 TESLA   9 PRISM   0 PREVIOUS PRIMARY",160,H-63,15,Color(.8,.7,1))
 	text_at("MOVE %s/%s  FIRE %s  SHIELD %s  PAUSE %s" % [binding_name(bindings[0]), binding_name(bindings[1]), binding_name(bindings[2]), binding_name(bindings[3]), binding_name(bindings[4])], 14, H - 22, 16, Color(0.65, 0.8, 0.95))
 	if state == "city_select":
 		draw_city_map()

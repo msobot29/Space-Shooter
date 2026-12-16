@@ -17,7 +17,7 @@ SOURCE = BUILD / 'playtest-ci-source'
 OUTPUT = BUILD / 'AdriaticUprising_Playtest_Win64'
 ZIP = BUILD / 'AdriaticUprising_Playtest_Win64.zip'
 EXE = 'AdriaticUprising_Playtest.exe'
-TESTS = ('ship_status', 'upgrade_toggle', 'weapon_system', 'destruction', 'reactive_armor', 'campaign_save')
+TESTS = ('ship_status', 'upgrade_toggle', 'weapon_system', 'destruction', 'reactive_armor', 'campaign_save', 'brimstone', 'brimstone_ending', 'brimstone_development', 'brimstone_transition', 'montenegro_travel', 'campaign_geography', 'podgorica_intro', 'survival_director', 'brimstone_skill', 'survival_retry_shop', 'macedonia', 'debug_level_select', 'combat_charge', 'macedonia_cities', 'gameplay_polish', 'combat_improvements', 'debug_campaign_parity', 'nm_readability')
 PLAYTEST_USER_DIR = 'AdriaticUprising/Playtest'
 QA_SOURCE = BUILD / 'playtest-save-qa-source'
 QA_OUTPUT = BUILD / 'playtest-save-qa'
@@ -28,7 +28,7 @@ def prepare():
     # Fail instead of mixing older build products with this revision.
     SOURCE.mkdir(parents=True, exist_ok=False)
     OUTPUT.mkdir(parents=True, exist_ok=False)
-    for name in ('main.gd', 'main.gd.uid', 'main.tscn', 'export_presets.cfg'):
+    for name in ('main.gd', 'main.gd.uid', 'main.tscn', 'debug_level_select.gd', 'combat_progression.gd', 'brimstone.gd', 'macedonia.gd', 'macedonia_scenery.gd', 'macedonia_flow.gd', 'macedonia_combat.gd', 'macedonia_map_data.gd', 'campaign_geography.gd', 'campaign_geography_data.gd', 'horde_enemy_atlas.res', 'export_presets.cfg'):
         shutil.copy2(ROOT / name, SOURCE / name)
     config = (ROOT / 'project.godot').read_text(encoding='utf-8')
     for section in ('autoload', 'editor_plugins'):
@@ -54,8 +54,23 @@ def prepare():
     preset_path.write_text(preset, encoding='utf-8')
     # Review the allowlist explicitly when assets/dependencies are introduced.
     script = (SOURCE / 'main.gd').read_text(encoding='utf-8')
-    assert not re.search(r'res://[^\s"\']+', script), 'Review new game asset dependencies'
-    for definition in ('const MAX_LEVEL := 50', 'const CROATIA_FINAL_LEVEL := 25',
+    assert set(re.findall(r'res://[^\s"\']+', script)) <= {'res://combat_progression.gd', 'res://debug_level_select.gd', 'res://brimstone.gd', 'res://campaign_geography.gd', 'res://horde_enemy_atlas.res', 'res://macedonia.gd', 'res://macedonia_flow.gd', 'res://macedonia_combat.gd'}, 'Review new game asset dependencies'
+    assert not re.search(r'res://[^\s"\']+', (SOURCE / 'brimstone.gd').read_text(encoding='utf-8'))
+    for module, dependencies in {
+        'macedonia.gd': {'res://campaign_geography.gd', 'res://macedonia_map_data.gd', 'res://macedonia_scenery.gd'},
+        'macedonia_scenery.gd': set(),
+        'macedonia_flow.gd': {'res://macedonia.gd', 'res://campaign_geography.gd', 'res://brimstone.gd'},
+        'macedonia_combat.gd': {'res://macedonia.gd'},
+        'macedonia_map_data.gd': set(),
+        'debug_level_select.gd': set(),
+        'combat_progression.gd': set(),
+    }.items():
+        assert set(re.findall(r'res://[^\s"\']+', (SOURCE / module).read_text(encoding='utf-8'))) == dependencies
+
+    assert set(re.findall(r'res://[^\s"\']+', (SOURCE / 'campaign_geography.gd').read_text(encoding='utf-8'))) == {'res://campaign_geography_data.gd'}
+    assert not re.search(r'res://[^\s"\']+', (SOURCE / 'campaign_geography_data.gd').read_text(encoding='utf-8'))
+    shutil.copy2(ROOT / 'docs/CAMPAIGN_GEOGRAPHY.md', OUTPUT / 'MAP_CREDITS.md')
+    for definition in ('const MAX_LEVEL := 71', 'const CROATIA_FINAL_LEVEL := 25',
                        'const BOSNIA_START_LEVEL := 26', 'const BOSNIA_FINAL_LEVEL := 50'):
         assert definition in script, f'Campaign invariant missing: {definition}'
     assert (ROOT / 'main.gd').read_bytes() == (SOURCE / 'main.gd').read_bytes()
@@ -83,6 +98,12 @@ def build(godot):
     for name in TESTS:
         shutil.copy2(ROOT / 'tests' / f'{name}_test.gd', tests)
     shutil.copy2(ROOT / 'tests/campaign_save_suite.gd', tests)
+    shutil.copy2(ROOT / 'tests/brimstone_ending_suite.gd', tests)
+    shutil.copy2(ROOT / 'tests/brimstone_development_suite.gd', tests)
+    shutil.copy2(ROOT / 'tests/gameplay_polish_suite.gd', tests)
+    shutil.copy2(ROOT / 'tests/combat_improvements_suite.gd', tests)
+    shutil.copy2(ROOT / 'tests/debug_campaign_parity_suite.gd', tests)
+    shutil.copy2(ROOT / 'tests/nm_readability_suite.gd', tests)
     run_godot(godot, 'import', '--editor', '--quit')
     for name in TESTS:
         output = run_godot(godot, name, '--script', f'res://tests/{name}_test.gd')
@@ -102,7 +123,7 @@ def prepare_save_qa():
     """Same game and release template, with a test main scene in a separate export."""
     QA_SOURCE.mkdir(parents=True, exist_ok=False)
     QA_OUTPUT.mkdir(parents=True, exist_ok=False)
-    for name in ('main.gd', 'main.gd.uid', 'main.tscn', 'project.godot', 'export_presets.cfg'):
+    for name in ('main.gd', 'main.gd.uid', 'main.tscn', 'debug_level_select.gd', 'combat_progression.gd', 'brimstone.gd', 'macedonia.gd', 'macedonia_scenery.gd', 'macedonia_flow.gd', 'macedonia_combat.gd', 'macedonia_map_data.gd', 'campaign_geography.gd', 'campaign_geography_data.gd', 'horde_enemy_atlas.res', 'project.godot', 'export_presets.cfg'):
         shutil.copy2(SOURCE / name, QA_SOURCE / name)
     tests = QA_SOURCE / 'tests'
     tests.mkdir()
@@ -181,7 +202,7 @@ def verify_saves():
 
 
 def package():
-    expected = {EXE, 'README.txt'}
+    expected = {EXE, 'README.txt', 'MAP_CREDITS.md'}
     pck = OUTPUT / 'AdriaticUprising_Playtest.pck'
     if pck.exists():
         expected.add(pck.name)

@@ -9,6 +9,8 @@ var failures := 0
 class ReloadFixture:
 	extends "res://main.gd"
 	var test_save := ConfigFile.new()
+	func brimstone_unlock_path() -> String:
+		return "res://build/ship-status-qa/isolated-unlock.cfg"
 	func read_campaign_save() -> void:
 		pending_campaign_save = decode_campaign_save(test_save)
 		save_available = not pending_campaign_save.is_empty()

@@ -1,5 +1,122 @@
 # Adriatic Uprising / Space Shooter
 
+## North Macedonia combat readability
+
+- NM logical wave counts/timing stay intact; silhouette-sized rear rows and a separate tank frontline admit overflow as coordinated subformations.
+- F2 levels 52–71 own temporary BRIMSTONE L1 at 0% charge by default. **BRIMSTONE READY (TEST)** starts at 100%; **DISABLE BRIMSTONE (TEST)** explicitly removes it. Real profiles remain isolated.
+- Plasma now repeats while FIRE is held: **0.425 s** base interval, **21.6** damage, **4059 px/s** traveling shots; ROF scaling and caps remain.
+- [Measured spacing, cadence, save checks, screenshots and QA](docs/NM_COMBAT_READABILITY.md).
+
+## F2 campaign parity
+
+F2 reconstructs temporary campaign prerequisites and enters the same mission initializer as normal Continue and automatic progression. North Macedonia formations now fly in from above; ordinary waves retain their counts and five-second schedule. Shops initialize after shared mission reset. [Root cause, Level 55 timing comparison and QA](docs/DEBUG_CAMPAIGN_PARITY.md).
+
+## Combat improvements
+
+- Plasma: 21.6 damage, 0.85-second base shot interval and retained 4059 px/s swept projectiles.
+- North Macedonia: Sentinels lead normal formations; Rift Serpents alone use capped, telegraphed homing orbs.
+- Arc Lightning: original short procedural electrical pulses with visible, damage-matched chains and BRIMSTONE embers.
+- [Measured values, modified files, screenshots and QA](docs/COMBAT_IMPROVEMENTS.md).
+
+## Gameplay, shops and weapon polish
+
+- Scenery now uses a visual clock independent of mission time, continues through rewards, level titles and Shops, and retains scroll phase at level start. North Macedonia stage art crossfades; periodic street/river edges match.
+- **Skopje 67?71:** one Shop before each mission, with rewards preserved and no second Guardian Shop. **After minibosses:** finish collecting rewards, then visit one Shop before city selection. HQ/final-boss sequences stay intact.
+- **Plasma Cannon:** traveling bolts move at **4059 px/s** using swept nearest-hit collision. The latest heavy-shot balance is documented above; capacity and ROF upgrade interaction are preserved.
+- **Arc Lightning:** hold FIRE to repeat at the weapon interval, scaled by ROF upgrades; release stops new attacks. Other primaries retain their existing trigger behavior.
+- **Orichalc Sentinel:** bronze plates detach in matching armor stages, with sparks, core exposure, recoil and the existing full death burst. HP/damage values are unchanged.
+- [Implementation, save compatibility, screenshots and QA](docs/GAMEPLAY_POLISH.md).
+
+## Level 51 completion and final trial
+
+Success now proceeds to HQ without restarting Podgorica. The trial includes three dialogue bubbles and one coordinated 20-enemy entrance from above. Failed trials restart at 0% after the retry Shop. [Root cause, transitions and QA](docs/BRIMSTONE_TRANSITION_FIX.md).
+
+## Level 51 development debug
+
+In an authorized developer session: **F2 ? Montenegro / Level 51 ? START LEVEL**, then **F6** adds 60 active seconds (+10%), **F7** sets 594 seconds (99%), and **F8** sets 600 seconds and starts the existing crescent/dialogue/trial sequence. The F2 Level 51 row also contains **BRIMSTONE +10% / 99% / 100%** buttons. Pause, non-survival states and public exports block these controls. Custom function-key bindings get free alternatives shown in F2; settings are preserved. [Safety and QA](docs/BRIMSTONE_DEVELOPMENT_DEBUG.md).
+
+## Velebit Resistance Base
+
+- Official fictional underground HQ: **44.55N, 15.15E**, Velebit Mountains, Lika, Croatia. All regional deployments and returns share this geographic reference. Montenegro/North Macedonia departures remain 3+6+3 seconds; Podgorica return remains six seconds.
+- [Implementation, screenshots and validation](docs/VELEBIT_HQ.md).
+
+## North Macedonia city polish
+
+- Twenty original stage profiles across Ohrid, Bitola, Prilep and Skopje now use three cached parallax layers and city landmarks. Four enemy silhouettes and all four bosses have dedicated code art, attack telegraphs and bounded projectile patterns; the Sovereign has three distinct phases.
+- Flexible city routes, boss assignment, saves, the seven primary weapons and kill-charge BRIMSTONE are preserved. The shared fictional Velebit Resistance Base at 44.55N, 15.15E now enables the first geographic departure.
+- Final QA: **17,833 Godot checks, 6 Python tests, 146 final MCP visual checks; zero failures**. GTX 1050 Ti short stress samples average about 59–60 FPS with occasional 33.5 ms frames. See [per-city work, screenshots, exact measurements and limitations](docs/NORTH_MACEDONIA_POLISH.md).
+
+## Combat update: weapon grades and BRIMSTONE charge
+
+- Actual life loss now demotes one primary grade using the existing F4 ordering: **Prism → Tesla → Plasma → Arc → Triple → Double → Single**. Previously only Triple → Double → Single was coded; the advanced links are newly defined from that selection order, not inferred from Shop prices. Story unlocks remain permanent, with the existing Speed/ROF/Extra Bullets penalties and protection gates.
+- BRIMSTONE now requires **50 charge**, earned by player kills: **1 regular / 3 armored / 10 miniboss / 20 Guardian**. T consumes 50; the 4/8/12-second effect has no cooldown and cannot recharge while active. Damage, explosion rules and Shield R remain unchanged.
+- At exactly 600 active seconds, one fiery BRIMSTONE crescent starts behind the actual ship position, expands across the playfield and sweeps upward over 2.5 seconds, clearing survival enemies without rewards, followed by three chat bubbles (Scientist, Captain, Captain: "Time to mop up the rest of them!"). **PRESS T TO ACTIVATE BRIMSTONE** then waits for player input and creates exactly 20 enemies together above the screen; they fly into formation in one coordinated 1.8-second entrance. The Level 1 prototype lasts until all 20 die. Existing permanent unlocks are preserved without being awarded again. Success displays the completion message for three seconds and automatically starts the HQ return; Enter/N continue sooner. Completed checkpoints still load directly at completion. See [ending QA](docs/BRIMSTONE_ENDING.md) and the [upward crescent correction](docs/BRIMSTONE_CRESCENT.md).
+- [Implementation, save behavior, measured FPS and QA](docs/COMBAT_CHARGE.md).
+
+## North Macedonia expansion: levels 52–71
+
+- After winning Level 51 BRIMSTONE, the completion message automatically leads to the Croatian HQ flight; **Enter / N** continue immediately to the same flight and six-line debriefing. Both **Tesla Resonator** and **Abyssal Prism** unlock after its final line, once per campaign. Successful completion never restarts Level 51. A failed trial retains Game Over and the retry Shop, then restarts survival from 0% development.
+- **8** equips Tesla, **9** equips Prism, **0** restores the previous primary. They are story rewards, never Shop items. Both use current ROF/Extra Bullets and BRIMSTONE T; Shield stays R. Tesla rings hit up to six distinct targets and briefly slow armored units; Prism splits into at most two straight 40%-damage beams with per-volley hit deduplication and no recursive split.
+- Ohrid, Bitola and Prilep can occupy the first three five-level blocks in any order. Locked Skopje is always 67–71. Four original enemy classes, three city-specific minibosses and The Orichalc Sovereign are implemented with campaign saves and retries. Existing ten-city progression IDs are unchanged.
+- **The official fictional HQ is VELEBIT RESISTANCE BASE, 44.55N / 15.15E, in the broader Baske Ostarije area. All HQ routes now use this projected anchor.** The actual country map and later city-to-city routes are implemented. F2 can independently test all new levels. Successful North Macedonia continuation has no Podgorica replay shortcut. See [implementation, controls, geography and limitations](docs/NORTH_MACEDONIA.md).
+- Regression: `godot --headless --path . --script res://tests/macedonia_test.gd`. Detailed screenshots and measured FPS are in `build/north-macedonia-qa/RESULTS.md`.
+
+
+## Level 51 massive horde survival
+
+- Main-wave sizes are **12–18 / 18–25 / 25–35 / 30–45 / 40–60**, with actual live caps **25 / 35 / 45 / 55 / 65** across the same five 120-second phases. All six existing regular Croatian/Bosnian types are used; tanks stay rare (caps **0 / 1 / 2 / 3 / 4**) and alternate their real IDs on admission. Original HP, armor, damage, drops and per-kill rewards are retained.
+- Waves arrive from both flanks in **six-unit bursts, 0.16 seconds apart**, tightening to 0.12 seconds in the last 10%. Wave scheduling overlaps existing enemies. A low-visible-population response shortens the next dispatch delay for a powerful late-game ship; it never requires clearing the previous wave. Planned main-wave intervals range from 5–6 seconds early to 3–3.6 seconds late, then 2.4 seconds after 90% development.
+- Live admission and pending tickets are separate. A queue can hold the rest of a large wave while the next available enemy slots fill, including gaps of just one or two units. A 72-position grid replaces the former 16-slot formation bottleneck. Entry positions are close to the relevant screen edge, with no per-index hidden entrance delay or increasingly distant off-screen spawns.
+- Surviving units stay for 45–49.2 seconds before their existing retreat path, with staggered cleanup six seconds later. This prevents the old 18/23-second synchronized departures from emptying the battlefield. Bosses and new enemy classes are not used.
+- Fire density is independent of enemy population: existing complete attack patterns are admitted only within **24 hostile projectiles** and a **96px projected dodge gap**. Fire cadence ramps smoothly, reaching 0.75 seconds only at the end. Tank-bearing waves retain their 1.5-second warning. No visible projectile is culled for budget reasons.
+- Rendering uses `horde_enemy_atlas.res`, generated exclusively from the existing light-enemy drawing functions by `tools/bake_horde_atlas.gd`. It preserves the original animation formulas with subpixel amplitude quantization, while positions, AI and hitboxes remain continuous. Tanks retain their live armor rendering. All death-effect families remain; Level 51 permits 72 concurrent bursts and uses four instead of eight debris shards during crowds above 32, without changing lifetimes or rewards. Other levels retain their original renderer/effect limits.
+- The 600-active-second survival, percentage-only HUD, HQ flight, opening bubbles and horde balance remain. First-time permanent BRIMSTONE unlock now additionally requires the Final Trial described above. Regression and measured visible-population telemetry: `godot --headless --path . --script res://tests/survival_director_test.gd`.
+
+## Podgorica opening conversation
+
+- After the unchanged twelve-second Montenegro flight, Level 51 shows its normal mission title for 3.5 seconds, then the five Captain / Resistance Scientist lines, then **DEFEND PODGORICA — PROTECT PROJECT BRIMSTONE** for 3.5 seconds.
+- The conversation calls the exact same ship-anchored chat-bubble renderer as the final white orb dialogue: identical panel, pointer, fonts, colors, speaker labels and 4.5-second line timing. It does not use the HQ debriefing modal.
+- No movement, combat, damage, enemy waves, active mission time or development progress occurs during the opening. Existing pause menus and ESC work throughout. Each late frame discards excess time at phase boundaries, so it cannot skip lines or advance the mission clock.
+- A version-1-compatible `podgorica_intro` checkpoint restarts only this opening after Continue, without repeating HQ or travel. Once gameplay begins, the existing `playing` checkpoint is used: Retry, Continue from an active mission and direct debug Level 51 entry skip the completed opening and restart active mission time at zero. Older Level 51 saves remain compatible. Completed Continue displays the authoritative completed value of 100%.
+- QA: `godot --headless --path . --script res://tests/podgorica_intro_test.gd`.
+
+## Level 51 development HUD
+
+- Normal gameplay shows only **PROJECT BRIMSTONE**, a whole-number percentage and the existing orange progress bar. No mission countdown or phase readout is displayed.
+- The smooth bar reads `clamp(level_time / 600.0, 0.0, 1.0)` directly. Pause freezes the same authoritative mission clock. At 600 active seconds the HUD shows 100% alongside the existing unlock sequence; the five wave phases and mission duration are unchanged.
+- Retry and Continue retain the existing mission-start checkpoint behavior, so their progress starts at 0%. There is no new timer or save field.
+
+## Geographic campaign map
+
+- Both regions now share a north-up geographic map: Natural Earth v5.1.1 country outlines (public domain), GeoNames WGS84 city coordinates (CC BY 4.0), and a documented equidistant cylindrical projection with standard parallel 44N. City markers, click targets and city-to-city flights use the same projection; campaign IDs and unlock rules are unchanged.
+- **HQ location established:** VELEBIT RESISTANCE BASE is a fictional underground facility at the approximate WGS84 reference 44.55N / 15.15E. Shared projected departures/returns now replace the old schematic HQ marker; no real cave or building represents the base.
+- [Coordinates, licenses, projection and reproduction](docs/CAMPAIGN_GEOGRAPHY.md). Regression: `godot --headless --path . --script res://tests/campaign_geography_test.gd`.
+
+## Cinematic HQ to Montenegro travel (latest)
+
+- After the Captain's final Level 50 HQ line, the modal fades out and travel starts automatically: **3 seconds HQ departure, 6 seconds Balkans map travel, 3 seconds Podgorica arrival**. The existing ship, thruster animation and smooth camera are preserved. This flight uses the shared projected Velebit HQ and Podgorica anchors. The geographic Podgorica reference is 42.44124N, 19.26309E.
+- One continuous ship pose connects all phases. The camera pulls away from HQ, a subtle glowing route follows the ship, and the map crossfades into the existing Podgorica scenery while the ship rotates and slows into its actual gameplay position. The arrival title reads **PODGORICA — OPERATION BRIMSTONE**.
+- Combat, damage, movement, status/debug hotkeys and wave spawning are blocked during travel. **P or ESC** pauses/resumes the cinematic; **M while paused** returns safely to the main menu. Upgrades, weapons, lives, score, Scrap and orb/city progression are preserved.
+- After arrival, the title, chat-bubble conversation and defense objective finish before the first wave and internal **600-second** survival timer start; the player sees only development percentage and a bar. Frame-time overshoot is not applied to the mission clock. Retry goes straight to active Level 51 and does not repeat travel, HQ dialogue or the opening conversation.
+- A version-1-compatible `montenegro_travel` checkpoint is written at departure, then replaced by the normal Level 51 checkpoint after arrival. Continue during travel restarts only the twelve-second flight, without replaying the seven HQ lines; Continue after arrival restarts the mission normally. Older `brimstone_briefing` checkpoints migrate to the same travel sequence without being rewritten on load.
+- Test: `godot --headless --path . --script res://tests/montenegro_travel_test.gd`. It checks timing, inventory preservation, input/damage guards, pause, Continue/retry and continuous position/scale/rotation across both phase boundaries.
+
+## Operation BRIMSTONE - Level 51
+
+- After the Drowned King, the original six Scrap tokens, second white orb and crew/captain conversation remain. The ship returns to HQ before a seven-step debriefing introduces **Project BRIMSTONE**, then **NEW MISSION: OPERATION BRIMSTONE**. The original Croatia HQ dialogue is unchanged.
+- **Podgorica, Montenegro** is the only new playable mission: survive **600 seconds**, with five two-minute phases and the massive mixed Croatia/Bosnia director described above; at most 65 enemies remain active. The survival phase ends with a cinematic fire wave; defeating all 20 subsequent trial enemies is required to win. Development percentage and a bar track completion without displaying the countdown; pause and debug menus freeze the clock, TAB status does not.
+- Successful completion unlocks **BRIMSTONE active skill Level 1**, without changing the equipped weapon. Press **T** during gameplay; **R** remains Shield. BRIMSTONE is never a shop weapon, a sixth debug weapon or a weapon-cycle entry.
+- Levels 1/2/3 last **4/8/12 seconds** and require **50 kill-charge points**, with **no time cooldown**. Only Level 1 is currently earnable; no source for Levels 2/3 is invented. The orange HUD below Shield shows only a percentage and bar, with **T ? BRIMSTONE READY** at full charge. Active and trial states have no time-based cooldown display. Charge persists through ordinary death, level transitions, retry and saved checkpoints; active effects reset at existing restart boundaries. See the combat update above for the first-unlock Final Trial exception.
+- Single, Double, Triple, Arc Lightning and Plasma keep their normal pattern, count, range, ROF, armor damage and Extra Bullets capacity. Enhanced shots have fiery overlays and retain their enhancement in flight. Direct damage is **1.75x**, applied once; Arc links retain their original attenuation.
+- An enhanced direct kill queues one **75 px** explosion for **30% of that hit's original damage**. Explosions cannot chain. Original armor, death animations and reward handling are reused. In particular, Coral Colossus still requires its original armor hits; area damage does not strip plates. FIFO processing handles up to eight explosions per frame without discarding combat events; the cosmetic pool is limited to 16.
+- The completion screen displays **OPERATION BRIMSTONE COMPLETE**; the established geographic return to Velebit HQ starts automatically after three seconds, then its six-line debriefing and North Macedonia selection. Enter/N continue sooner; M returns to the menu. North Macedonia levels 52–71 are described above; Levels 72–75 are not implemented. Retry/Continue restart the full ten minutes rather than restoring a mid-wave timer.
+- **Level 51 failure preparation:** after the original Game Over and any qualifying score-name submission, **R / Enter — Retry Level 51** opens the existing Shop; **M / Esc — Main Menu** keeps the retry checkpoint. Continue from a failed attempt also opens this Shop. No mission time, enemy waves or ability activations run during preparation. Enter leaves the Shop with three starting lives, purchased upgrades and remaining Scrap, then starts Level 51 at 0%. The established retry skips its already completed opening bubbles, HQ debriefing and travel. Continue from active survival restarts at 0%; completed saves continue to HQ instead of replaying the mission.
+- The first Level 51 failure in a campaign adds **500 Scrap**, preserving earned Scrap. The real **Double Shot price is 540 Scrap**. If the ship lacks Double or a stronger weapon and its balance plus 500 is below 540, only the missing amount is added: balances 0/20/40 receive grants 540/520/500 respectively. An already equipped Double, Triple, Arc or Plasma is preserved; preparation does not charge for or replace it with Double. Other purchases reuse the original Shop prices and limits.
+- A version-1-compatible **`survival_retry_shop`** checkpoint saves the granted balance and **`survival_retry_grant_used`** together on failure, then saves every purchase. Returning to the menu, reloading, losing more lives or retrying cannot regenerate the grant. The flag follows subsequent mission/victory checkpoints; only an explicit New Game resets it for a new campaign. Older saves default the flag to false and do not receive a grant merely by loading. QA: `godot --headless --path . --script res://tests/survival_retry_shop_test.gd` uses isolated profiles, including a separate-process reload probe.
+- Saves remain version 1 with optional skill-level and second-orb fields. Old weapon unlocks and completed Level 51 checkpoints migrate in memory to skill Level 1. Continue does not rewrite saves. Permanent unlock and level are stored in `brimstone_unlock.cfg` beside the active campaign profile, so Game Over and New Game do not remove them. Debug sessions never persist unlocks.
+- A historical run whose old game already deleted its campaign save cannot be reconstructed from a high score alone; restore its retained checkpoint/backup to migrate that progress. Existing save files are never guessed or reset.
+- QA: `godot --headless --path . --script res://tests/brimstone_test.gd`. It uses fresh profiles under ignored `build/`, with a simulated 600-second run, disk save/load, legacy migration and mission checks; `tests/brimstone_skill_test.gd` additionally covers all five weapons, damage provenance, nonrecursive area kills, skill timers and full horde simulations. Windows playtest packaging now explicitly includes the new procedural module and test.
+
 Windows playtest builds: see [GitHub Actions instructions](WINDOWS_BUILD.md).
 The manual workflow exports Godot 4.7.2 Windows x86_64 release, validates the
 game and uploads `AdriaticUprising_Playtest_Win64.zip`. A build is confirmed
@@ -33,7 +150,7 @@ only after its GitHub Actions run succeeds.
 
 ## Projectile capacity and life-loss upgrades (latest)
 
-- All five weapons share a limit of **5 + Extra Bullet level** active player projectiles (5–13). Single, Arc and Plasma need one free slot, Double needs two, and Triple needs three. A volley fires only when the entire volley fits; rejected attempts do not consume firing cooldowns. Holding fire still does not repeat shots.
+- All five weapons share a limit of **5 + Extra Bullet level** active player projectiles (5–13). Single, Arc and Plasma need one free slot, Double needs two, and Triple needs three. A volley fires only when the entire volley fits; rejected attempts do not consume firing cooldowns. Arc repeats while FIRE is held; other primaries retain tap firing.
 - Each actual life loss reduces **Speed, ROF and Extra Bullet by one level**, with a minimum of zero. The existing weapon downgrade remains; shield upgrades, score and Scrap are preserved. R Shield, post-hit invulnerability and God Mode prevent these penalties.
 - Damage, projectile speeds, spread angles, upgrade prices and firing interval formulas are unchanged. Shots already in flight retain their launch damage.
 - Regression test: `godot --headless --path . --script res://tests/weapon_system_test.gd`. It runs without normal game startup or reading/writing player saves.
@@ -180,14 +297,14 @@ The shop displays the actual purchase price and owned status. This section super
 
 ### QA
 1. Hold B/Space/left mouse for several seconds: only one volley should fire. Release and press again: another volley.
-2. Buy Fire Rate; repeated taps may fire faster, but holding remains single-volley.
+2. Buy Fire Rate; Arc repeats faster while held, while other primaries retain single-volley presses.
 3. With enough Scrap in the first shop, purchase speed and fire rate once each; a second purchase should be blocked until the next cleared level.
 4. Verify final tier remains locked throughout the five-level demo and ship/shield/boss behavior is unchanged.
 
 ## Latest rule: no mission-based upgrade locks
 - Extra Speed (50 Scrap per purchase) and Rate of Fire (75 Scrap per purchase) can now be bought whenever the player has the funds, regardless of mission number.
 - Both retain their existing 4-level maximum for balance, but reaching it does not require a specific mission. Previous `LATER STAGE` restrictions are removed.
-- Firing is still one volley per fresh press rather than automatic on holding the button.
+- Primaries other than Arc fire one volley per fresh press. Arc Lightning automatically repeats while FIRE is held.
 - All weapon, shield and boss mechanics are unchanged. This rule supersedes the previous stage-gated upgrade note above.
 
 ## Latest economy balancing: progressively priced upgrades
@@ -207,7 +324,7 @@ The player receives a guaranteed 25 Scrap per kill (20 enemies per regular stage
 1. Finish stage 1: the next speed and fire rate purchase costs 100/125 Scrap respectively.
 2. After each purchase verify that the displayed price rises to the next tier, with no mission-based lock.
 3. Once four levels are bought the option shows MAX and no more Scrap is deducted.
-4. Test that one press fires one volley, while holding down fire does not continuously shoot.
+4. Test fresh-press volleys for other primaries and continuous, rate-limited Arc Lightning while FIRE is held.
 
 ## Score multiplier pickups (latest)
 - Every **30th enemy kill across the run**, a defeated regular enemy drops one randomly chosen **x2, x4 or x6 SCORE** pickup. The counter carries over between missions, so the first bonus usually appears partway through mission 2 (20 kills per mission).
@@ -555,3 +672,49 @@ Godot 4 parser/runtime verification is required after pulling this change.
 2. Use O to one-shot the final boss: its white orb must drop despite shield bypass.
 3. Move into the orb during the eight-second reward period: the fifth HUD dot should become white, then the final shop should appear.
 4. Verify levels 5/10/15/20 still use lieutenant text and drop red/blue/green/yellow orbs and do not trigger the white orb.
+
+## Debug Level Select 2.0
+
+Developer F2 opens a clickable, scrollable 100-slot selector with region tabs, stored city routes, sandbox options and RETURN TO CAMPAIGN. Slot 100 now includes nine isolated phase shortcuts for the approved final encounter. Public exports keep F2/God Mode/F4 disabled. See [controls, isolation and QA](docs/DEBUG_LEVEL_SELECT.md).
+
+## Serbian campaign: levels 72-99 and approved final mission 100
+
+After the Level 71 reward window, the third white orb returns to Velebit HQ. Then select Nis, Novi Sad or Kragujevac in any order. Each city occupies seven missions, with its own miniboss on 78, 85 or 92. Liberating all three unlocks Belgrade's playable levels 93-99. Level 99 now leads to the creator-approved Level 100 final sacrifice encounter.
+
+The campaign includes four Serbian enemy classes, seven scenery variations per city, geographic travel from HQ after orb delivery and subsequently the last liberated city, delayed post-miniboss Shops, backward-compatible saves and isolated F2 access. See the [Serbian implementation and QA report](docs/serbia_campaign_report_sr.md) for the original 72-99 work and the [final encounter report](docs/final_encounter_report_sr.md) for the current Level 100 and orb correction.
+
+Focused QA entry points (Godot 4.7.2):
+
+```text
+godot --headless --path . --script res://tests/serbia_test.gd
+godot --headless --path . --script res://tests/serbia_test.gd -- --city=0
+godot --headless --path . --script res://tests/serbia_test.gd -- --flow-only
+godot --headless --path . --script res://tests/serbia_test.gd -- --orders-only
+godot --path . res://tests/serbia_visual.tscn
+godot --path . res://tests/serbia_visual.tscn -- --boss-stress
+```
+
+City filters 0/1/2/3 select Nis/Novi Sad/Kragujevac/Belgrade. QA profiles and captures live under `build/serbia-qa/`; automated runs do not constitute human playtesting.
+
+## Approved Serbian Atlantean enemy roster
+
+Serbian IDs 10/11/12/13 now represent Trident Lancer, Orichalc Bastion, Nereid Phantom and Atlas Ringcaster. Their original silhouettes, movement, telegraphs and death effects replace the provisional Skimmer/Phalanx/Harrier/Herald designs. Existing IDs, HP/rewards, density, two-wave scheduling, frontline armor framework and campaign saves remain compatible. Level 100 keeps its own unchanged downward-only wave director.
+
+See the [Serbian roster implementation, armor thresholds, screenshots and measured QA](docs/serbian_roster_report_sr.md). Focused entry points:
+
+```text
+godot --headless --path . --script res://tests/serbian_roster_test.gd
+godot --path . res://tests/serbian_roster_visual.tscn
+```
+
+## Combat rendering and level intros
+
+Regular enemy art and frequent destruction/pickup primitives now reuse preloaded atlases; actor counts, collision, HP, loot and wave schedules remain unchanged. A shared container-based `LevelIntro` centers city/level/mission text and shows a neutral `PREPARING` HUD before wave one. Existing automatic transition time is preserved; travel, Continue, Shops and F2 share a short entry intro. See [measured before/after performance and intro QA](docs/spawn_intro_report_sr.md).
+
+## Bosnia progression fix
+
+HQ now opens the Bosnia map before Level 26. Selected cities and confirmed five-level victories are tracked separately; Sarajevo unlocks last, and completion Shops require a real boss victory. See [the Serbian fix report, save migration limits and all 24 order tests](docs/bosnia_progression_fix_sr.md).
+
+## Developer screen wipe
+
+In authorized developer builds, enable God Mode with **O**, then press **G** for one cyan/white screen wipe. It uses real enemy deaths and preserves wave scheduling, rewards, Shops, maps and required story phases. God Mode enters a reversible save-isolated sandbox; switching O off does not make its rewards persistent. Public releases remain locked. See [controls, special-mission protections, screenshots and measured QA](docs/debug_screen_wipe_report_sr.md).
