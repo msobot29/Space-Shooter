@@ -148,7 +148,7 @@ var sfx_streams: Dictionary = {}
 var sfx_voices: Dictionary = {}
 var sfx_next_voice: Dictionary = {}
 
-# Original looping chiptune themes, rendered once at startup.
+# Level music remains procedural until the regional tracks arrive.
 # No internet downloads or copyrighted music samples are needed.
 const MUSIC_SAMPLE_RATE := 11025
 const MUSIC_STEP_SECONDS := 0.25
@@ -932,29 +932,12 @@ func music_note_hz(note: int) -> float:
 	return 440.0 * pow(2.0, (float(note) - 69.0) / 12.0)
 
 
-func generate_retro_music(theme: String) -> AudioStreamWAV:
-	# Three original 8-second chiptune arrangements at 120 BPM.
-	# Frequencies and envelopes are sampled into 16-bit WAV once, not per frame.
-	var lead: Array[int] = []
-	var bass: Array[int] = []
+func generate_stage_music() -> AudioStreamWAV:
+	# Existing level loop, independent of the four non-stage cues.
 	var tempo_amp := 0.24
-	match theme:
-		"menu":
-			lead = [72, -1, 76, 79, 76, -1, 74, 72, 71, -1, 74, 76, 79, -1, 76, 74,
-				72, -1, 76, 79, 83, -1, 79, 76, 74, -1, 72, 74, 76, -1, 71, -1]
-			bass = [45, 45, 48, 48, 43, 43, 41, 41]
-		"stage":
-			lead = [76, -1, 79, 83, 81, -1, 79, 76, 74, -1, 76, 79, 76, -1, 72, 74,
-				76, -1, 79, 83, 86, -1, 83, 79, 81, -1, 79, 76, 74, 76, 72, -1]
-			bass = [40, 40, 43, 40, 45, 45, 43, 40]
-		"boss":
-			lead = [64, 67, 70, -1, 64, 67, 72, 70, 63, 66, 69, -1, 63, 66, 73, 69,
-				64, 67, 70, 76, 75, 70, 67, -1, 63, 66, 69, 75, 73, 69, 66, -1]
-			bass = [40, 40, 39, 39, 38, 38, 35, 35]
-		"victory":
-			lead = [72, -1, 76, 79, 84, -1, 79, 76, 77, -1, 81, 84, 88, -1, 84, 81,
-				79, -1, 83, 86, 91, 88, 86, 83, 84, -1, 88, 91, 96, -1, 91, -1]
-			bass = [48, 48, 53, 53, 55, 55, 48, 48]
+	var lead: Array[int] = [76, -1, 79, 83, 81, -1, 79, 76, 74, -1, 76, 79, 76, -1, 72, 74,
+		76, -1, 79, 83, 86, -1, 83, 79, 81, -1, 79, 76, 74, 76, 72, -1]
+	var bass: Array[int] = [40, 40, 43, 40, 45, 45, 43, 40]
 	var total_frames := int(float(MUSIC_STEPS) * MUSIC_STEP_SECONDS * float(MUSIC_SAMPLE_RATE))
 	var pcm := PackedByteArray()
 	pcm.resize(total_frames * 2)
@@ -994,9 +977,11 @@ func generate_retro_music(theme: String) -> AudioStreamWAV:
 
 
 func setup_retro_music() -> void:
-	music_streams["ending"] = FINAL_ART.memorial_music()
-	for theme in ["menu", "stage", "boss", "victory"]:
-		music_streams[theme] = generate_retro_music(theme)
+	music_streams["stage"] = generate_stage_music()
+	music_streams["menu"] = preload("res://music/menu.ogg")
+	music_streams["boss"] = preload("res://music/boss.ogg")
+	music_streams["leviathan"] = preload("res://music/leviathan.ogg")
+	music_streams["ending"] = preload("res://music/ending.ogg")
 	music_player = AudioStreamPlayer.new()
 	music_player.volume_db = linear_to_db(music_volume)
 	add_child(music_player)
@@ -1007,13 +992,13 @@ func update_retro_music() -> void:
 		return
 	var needed := ""
 	if FINALE.active(self) and (state == "playing" or state.begins_with("final_")):
-		needed = "ending" if finale.phase in ["fade","ending"] else "boss"
+		needed = "ending" if finale.phase in ["fade","ending"] else "leviathan"
 	elif state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
 		needed = "menu"
 	elif state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait", "montenegro_travel", "podgorica_intro"]:
 		needed = "boss" if boss_active or state in ["boss_intro", "boss_rewards"] else "stage"
 	elif state == "victory":
-		needed = "victory"
+		needed = "ending"
 	if not music_enabled or needed.is_empty():
 		music_player.stop()
 		current_music = ""
@@ -1023,10 +1008,19 @@ func update_retro_music() -> void:
 		music_player.stream = music_streams[needed]
 		music_player.play()
 	music_player.stream_paused = game_paused or debug_level_menu or debug_weapon_menu
-	music_player.volume_db = -80.0 if music_volume <= 0.0 else linear_to_db(music_volume)
+	music_player.volume_db = music_gain_db()
 	if FINALE.active(self) and state.begins_with("final_"):
 		if finale.phase == "ending": music_player.volume_db -= 9.0
 		elif finale.phase == "fade": music_player.volume_db -= 9.0*clampf(float(finale.elapsed)/2.5,0,1)
+
+
+func music_gain_db() -> float:
+	if music_volume <= 0.0: return -80.0
+	# Match the quieter existing stage loop and leave room for combat warnings.
+	var trim := 0.0 if current_music == "stage" else -9.0
+	if current_music == "leviathan" and finale.get("phase","") in ["hq","delivery","charge"]:
+		trim -= 5.0
+	return linear_to_db(music_volume) + trim
 
 
 func update_sound_volumes() -> void:
@@ -1035,7 +1029,7 @@ func update_sound_volumes() -> void:
 		for player in players:
 			player.volume_db = -80.0 if sfx_volume <= 0.0 else float(sfx_base_db[kind]) + linear_to_db(sfx_volume)
 	if music_player != null:
-		music_player.volume_db = -80.0 if music_volume <= 0.0 else linear_to_db(music_volume)
+		music_player.volume_db = music_gain_db()
 
 
 func setup_arcade_audio() -> void:
