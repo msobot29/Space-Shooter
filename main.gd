@@ -139,6 +139,8 @@ var font: Font
 # Short synthesized arcade samples. Generated once on startup, never in _draw().
 # Each sound has a small voice pool so fast shooting does not interrupt itself.
 const WEAPON_AUDIO = preload("res://weapon_audio.gd")
+const COMBAT_AUDIO = preload("res://combat_audio.gd")
+var combat_audio := COMBAT_AUDIO.new()
 const SFX_SAMPLE_RATE := 22050
 const SFX_VOICE_POOL := 4
 var sfx_streams: Dictionary = {}
@@ -891,41 +893,16 @@ func make_arcade_sound(kind: String) -> AudioStreamWAV:
 	var end_hz := 250.0
 	var amp := 0.29
 	match kind:
-		"shield_hit":
-			duration = 0.11
-			start_hz = 1450.0
-			end_hz = 620.0
-			amp = 0.25
 		"storm_charge":
 			duration = 1.28
 			start_hz = 95.0
 			end_hz = 320.0
 			amp = 0.30
-		"hit":
-			duration = 0.065
-			start_hz = 340.0
-			end_hz = 120.0
-			amp = 0.19
-		"destroy":
-			duration = 0.19
-			start_hz = 190.0
-			end_hz = 45.0
-			amp = 0.32
 		"pickup":
 			duration = 0.16
 			start_hz = 550.0
 			end_hz = 1100.0
 			amp = 0.20
-		"hurt":
-			duration = 0.24
-			start_hz = 320.0
-			end_hz = 65.0
-			amp = 0.36
-		"boss":
-			duration = 0.38
-			start_hz = 270.0
-			end_hz = 48.0
-			amp = 0.38
 	var frames := int(duration * float(SFX_SAMPLE_RATE))
 	var pcm := PackedByteArray()
 	pcm.resize(frames * 2)
@@ -936,14 +913,10 @@ func make_arcade_sound(kind: String) -> AudioStreamWAV:
 		phase += TAU * hz / float(SFX_SAMPLE_RATE)
 		var envelope := pow(1.0 - t, 1.8) * minf(1.0, t * 45.0)
 		var wave := sin(phase)
-		if kind == "shield_hit":
-			wave = 0.52 * sin(phase) + 0.48 * sin(phase * 2.71)
-		elif kind == "storm_charge":
+		if kind == "storm_charge":
 			# Three bright pulses over a rising low-frequency charging hum.
 			wave = 0.72 * sin(phase) + 0.28 * sin(phase * 3.0)
 			envelope = (0.22 + 0.78 * t) * (0.40 + 0.60 * pow(absf(sin(t * TAU * 3.0)), 8.0))
-		elif kind == "destroy" or kind == "boss" or kind == "hurt":
-			wave = 0.65 * sin(phase) + 0.35 * sin(phase * 2.37)
 		var sample := clampi(int(wave * envelope * amp * 32767.0), -32767, 32767)
 		pcm.encode_s16(i * 2, sample)
 	var stream := AudioStreamWAV.new()
@@ -1065,8 +1038,17 @@ func update_sound_volumes() -> void:
 
 
 func setup_arcade_audio() -> void:
-	for kind in WEAPON_AUDIO.LENGTHS.keys() + ["shield_hit", "storm_charge", "hit", "destroy", "pickup", "hurt", "boss"]:
-		var sample := WEAPON_AUDIO.render(kind, SFX_SAMPLE_RATE) if WEAPON_AUDIO.LENGTHS.has(kind) else make_arcade_sound(kind)
+	for kind in WEAPON_AUDIO.LENGTHS.keys() + COMBAT_AUDIO.CUES.keys() + ["storm_charge", "pickup"]:
+		var sample: AudioStreamWAV
+		var gain := -9.0
+		if WEAPON_AUDIO.LENGTHS.has(kind):
+			sample = WEAPON_AUDIO.render(kind, SFX_SAMPLE_RATE)
+			gain = -14.0
+		elif COMBAT_AUDIO.CUES.has(kind):
+			sample = COMBAT_AUDIO.render(kind, SFX_SAMPLE_RATE)
+			gain = float(COMBAT_AUDIO.CUES[kind][1])
+		else:
+			sample = make_arcade_sound(kind)
 		sfx_streams[kind] = sample
 		var players: Array[AudioStreamPlayer] = []
 		var voice_count := 1 if kind in ["storm_charge", "brimstone_ignite", "final_beam"] else SFX_VOICE_POOL
@@ -1075,7 +1057,7 @@ func setup_arcade_audio() -> void:
 			player.stream = sample
 			if WEAPON_AUDIO.LENGTHS.has(kind):
 				player.pitch_scale = WEAPON_AUDIO.PITCH[voice % WEAPON_AUDIO.PITCH.size()]
-			player.volume_db = -14.0 if (WEAPON_AUDIO.LENGTHS.has(kind) or kind == "hit") else (-12.0 if kind == "shield_hit" else -9.0)
+			player.volume_db = gain
 			sfx_base_db[kind] = player.volume_db
 			add_child(player)
 			players.append(player)
@@ -1084,7 +1066,7 @@ func setup_arcade_audio() -> void:
 
 
 func play_arcade_sfx(kind: String) -> void:
-	if not sfx_voices.has(kind):
+	if not sfx_voices.has(kind) or not combat_audio.admit(kind, Time.get_ticks_msec()):
 		return
 	var players: Array[AudioStreamPlayer] = sfx_voices[kind]
 	var voice_index: int = sfx_next_voice[kind]
@@ -3963,6 +3945,22 @@ func fire_advanced_enemy_pattern(origin: Vector2, kind: int) -> void:
 
 
 func update_boss(delta: float) -> void:
+	if not boss_active: return
+	# Count actual launches across all regional controllers. A postponed pattern
+	# at the projectile cap must not sound like a volley or another warning.
+	var before := radial_bullets.size() + enemy_bullets.size()
+	var warning := maxf(boss_warning_time, maxf(spin_countdown, drowned_wave_warning))
+	advance_boss(delta)
+	if warning <= 0.0 and maxf(boss_warning_time, maxf(spin_countdown, drowned_wave_warning)) > 0.0:
+		play_arcade_sfx("boss_warning")
+	var count := radial_bullets.size() + enemy_bullets.size() - before
+	if count > 0:
+		if level in [CROATIA_FINAL_LEVEL, BOSNIA_FINAL_LEVEL] and count > 5:
+			play_arcade_sfx("boss_wave")
+		else:
+			play_arcade_sfx("boss_barrage" if count >= 5 else "boss_salvo")
+
+func advance_boss(delta: float) -> void:
 	if in_serbia():
 		if boss_active: SR_COMBAT.update_boss(self,delta)
 		return
@@ -4168,7 +4166,6 @@ func award_enemy_kill(index: int) -> void:
 	if index < 0 or index >= enemies.size():
 		return
 	COMBAT_PROGRESS.credit(self,enemies[index])
-	play_arcade_sfx("destroy")
 	var enemy_pos: Vector2 = enemies[index]["pos"]
 	var defeated_kind: int = int(enemies[index]["kind"])
 	spawn_enemy_destruction(enemies[index])
@@ -4194,6 +4191,8 @@ func spawn_enemy_destruction(enemy: Dictionary, boss_enemy: bool = false) -> voi
 	# One entry point for deaths; no gameplay RNG and no live enemy retained.
 	var pos: Vector2 = enemy["pos"]
 	var kind := int(enemy.get("kind", 0))
+	if not boss_enemy:
+		play_arcade_sfx("armor_destroy" if has_reactive_armor(enemy) or kind == 14 else "destroy")
 	if not boss_enemy and has_reactive_armor(enemy):
 		# Armor damage already detached the lost plates and spawned impact sparks.
 		# Reuse its final burst/shards instead of adding a second explosion.
@@ -4531,6 +4530,7 @@ func process_brimstone_blasts() -> void:
 	for event in range(mini(BRIMSTONE_BLASTS_PER_FRAME, brimstone_blast_queue.size())):
 		var blast: Dictionary = brimstone_blast_queue.pop_front()
 		var pos: Vector2 = blast["pos"]
+		play_arcade_sfx("blast")
 		brimstone_impacts.append({"pos": pos, "time": 0.30})
 		while brimstone_impacts.size() > 16:
 			brimstone_impacts.pop_front()
@@ -4591,9 +4591,11 @@ func apply_boss_weapon_damage(bullet: Dictionary) -> void:
 		# Shield HP is 70% of the boss's max HP. Each hit removes
 		# weapon damage from the shield, not an entire ring.
 		boss_shield_hp = maxf(0.0, boss_shield_hp - (float(bullet["boss_damage"]) * (BRIMSTONE_MULTIPLIER if bullet.get("brimstone", false) else 1.0)))
+		play_arcade_sfx("shield_hit" if boss_shield_hp > 0.0 else "shield_break")
 		var total_layers := 2
 		boss_shields = ceili(float(total_layers) * boss_shield_hp / boss_shield_max_hp) if boss_shield_hp > 0.0 else 0
 	else:
+		play_arcade_sfx("hit")
 		boss["hp"] = maxf(0.0, float(boss["hp"]) - (float(bullet["boss_damage"]) * (BRIMSTONE_MULTIPLIER if bullet.get("brimstone", false) else 1.0)))
 	if in_serbia(): SR_COMBAT.boss_armor_damage(self,previous_hp)
 	if boss_shields == 0 and float(boss["hp"]) <= 0.0:
@@ -4724,8 +4726,8 @@ func update_bullets(delta: float) -> void:
 					target_index = j
 		var hit := boss_hit or target_index >= 0
 		if hit:
-			# Shield has its own electric crackle; normal impacts stay quieter.
-			play_arcade_sfx("shield_hit" if boss_hit and boss_shield_hp > 0.0 else "hit")
+			# Boss feedback also covers instantaneous Arc hits in apply_boss_weapon_damage.
+			if not boss_hit: play_arcade_sfx("hit")
 			var impact := previous.lerp(shot, first_hit)
 			explosions.append({"pos": impact, "time": 0.16})
 			if bullet.get("plasma",false):
@@ -4786,7 +4788,10 @@ func take_damage() -> void:
 	if level == BRIMSTONE.LEVEL and (survival_complete or brimstone_trial_stage == 1 or brimstone_trial_stage >= 3 or (brimstone_trial_stage == 2 and brimstone_trial_remaining == 0)):
 		return
 	if lives <= 0: return
-	if god_mode or invulnerable > 0.0 or ability_time > 0.0:
+	if ability_time > 0.0:
+		play_arcade_sfx("player_block")
+		return
+	if god_mode or invulnerable > 0.0:
 		return
 	lives -= 1
 	# Each actual life loss removes one level from all three ship upgrades.
