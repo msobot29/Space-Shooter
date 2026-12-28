@@ -220,6 +220,7 @@ static func complete(g) -> void:
 	if not active(g) or g.finale.completion_credited: return
 	if not g.finale.ship_destroyed or not g.finale.leviathan_destroyed: return
 	g.finale.completion_credited = true
+	g.play_arcade_sfx("victory")
 	g.final_campaign_completed = true
 	g.score += 2500
 	g.save_campaign_checkpoint("sr_ending")

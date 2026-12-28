@@ -237,10 +237,12 @@ static func mouse_input(g, event: InputEvent) -> bool:
 static func city_complete(g) -> void:
 	if g.state in ["shop","intermission","nm_map","nm_complete"]: return
 	if NM.mission(g.level) != 5:
+		g.play_arcade_sfx("level_clear")
 		g.level += 1
 		g.begin_level_transition()
 		return
 	if g.nm_completed != int((g.level-NM.FIRST)/5): return
+	g.play_arcade_sfx("level_clear")
 	g.nm_completed += 1
 	if g.level == NM.LAST: g.ORB_PROGRESS.begin_delivery(g)
 	else: open_city_shop(g) # Called only after the existing boss reward gate.

@@ -139,6 +139,7 @@ var font: Font
 # Short synthesized arcade samples. Generated once on startup, never in _draw().
 # Each sound has a small voice pool so fast shooting does not interrupt itself.
 const WEAPON_AUDIO = preload("res://weapon_audio.gd")
+const UI_AUDIO = preload("res://ui_audio.gd")
 const COMBAT_AUDIO = preload("res://combat_audio.gd")
 var combat_audio := COMBAT_AUDIO.new()
 const SFX_SAMPLE_RATE := 22050
@@ -1038,12 +1039,15 @@ func update_sound_volumes() -> void:
 
 
 func setup_arcade_audio() -> void:
-	for kind in WEAPON_AUDIO.LENGTHS.keys() + COMBAT_AUDIO.CUES.keys() + ["storm_charge", "pickup"]:
+	for kind in WEAPON_AUDIO.LENGTHS.keys() + COMBAT_AUDIO.CUES.keys() + UI_AUDIO.CUES.keys() + ["storm_charge", "pickup"]:
 		var sample: AudioStreamWAV
 		var gain := -9.0
 		if WEAPON_AUDIO.LENGTHS.has(kind):
 			sample = WEAPON_AUDIO.render(kind, SFX_SAMPLE_RATE)
 			gain = -14.0
+		elif UI_AUDIO.CUES.has(kind):
+			sample = UI_AUDIO.render(kind, SFX_SAMPLE_RATE)
+			gain = float(UI_AUDIO.CUES[kind][1])
 		elif COMBAT_AUDIO.CUES.has(kind):
 			sample = COMBAT_AUDIO.render(kind, SFX_SAMPLE_RATE)
 			gain = float(COMBAT_AUDIO.CUES[kind][1])
@@ -1052,11 +1056,14 @@ func setup_arcade_audio() -> void:
 		sfx_streams[kind] = sample
 		var players: Array[AudioStreamPlayer] = []
 		var voice_count := 1 if kind in ["storm_charge", "brimstone_ignite", "final_beam"] else SFX_VOICE_POOL
+		if UI_AUDIO.CUES.has(kind): voice_count = int(UI_AUDIO.CUES[kind][2])
 		for voice in range(voice_count):
 			var player := AudioStreamPlayer.new()
 			player.stream = sample
 			if WEAPON_AUDIO.LENGTHS.has(kind):
 				player.pitch_scale = WEAPON_AUDIO.PITCH[voice % WEAPON_AUDIO.PITCH.size()]
+			elif kind == "scrap":
+				player.pitch_scale = [1.0, 1.045, 0.976][voice]
 			player.volume_db = gain
 			sfx_base_db[kind] = player.volume_db
 			add_child(player)
@@ -2090,7 +2097,9 @@ func cycle_city(direction: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var old_state := state
 	if SR_FLOW.mouse_input(self,event) or MAC_FLOW.mouse_input(self,event):
+		play_arcade_sfx("menu_accept" if state != old_state else "denied")
 		if is_inside_tree(): get_viewport().set_input_as_handled()
 		return
 	if state != "city_select" or debug_level_menu or debug_weapon_menu:
@@ -2099,6 +2108,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		for city_index in range(CITY_POINTS.size()):
 			if city_selectable(city_index) and event.position.distance_to(CITY_POINTS[city_index]) <= 34.0:
 				show_mission_briefing(city_index)
+				play_arcade_sfx("menu_accept")
 				get_viewport().set_input_as_handled()
 				break
 
@@ -3042,6 +3052,7 @@ func complete_survival() -> void:
 	brimstone_trial_stage = 0
 	brimstone_trial_pending = false
 	survival_complete = true
+	play_arcade_sfx("level_clear")
 	survival_spawn_queue.clear()
 	survival_pending_wave.clear()
 	survival_pending_spec.clear()
@@ -4941,12 +4952,17 @@ func show_weapon_pickup_name(weapon_name: String, pickup_color: Color) -> void:
 
 
 func update_pickups(delta: float) -> void:
+	var collected_scrap := false
 	for i in range(drops.size() - 1, -1, -1):
 		var pos: Vector2 = drops[i]["pos"]
 		pos.y += float(drops[i].get("fall_speed", 115.0)) * delta
 		drops[i]["pos"] = pos
 		if pos.distance_to(Vector2(player_x, PLAYER_Y)) < 34.0:
-			play_arcade_sfx("pickup")
+			if drops[i].get("kind", "scrap") == "scrap":
+				if not collected_scrap: play_arcade_sfx("scrap")
+				collected_scrap = true
+			else:
+				play_arcade_sfx("pickup")
 			if drops[i].get("kind", "scrap") == "extra_speed":
 				if speed_level >= SPEED_UPGRADE_COSTS.size():
 					award_max_upgrade_score_bonus()
@@ -5067,6 +5083,7 @@ func complete_level() -> void:
 		complete_survival()
 		return # There is deliberately no Level 52 transition.
 	if level <= 50 and level%5 == 0 and not CITY_PROGRESS.complete_city(self): return
+	play_arcade_sfx("level_clear")
 	# After each guardian, visibly fly away before showing the next screen.
 	# Ordinary mission timing is unchanged.
 	if level == CROATIA_FINAL_LEVEL or level == BOSNIA_FINAL_LEVEL:
@@ -5128,6 +5145,7 @@ func finish_run(won: bool) -> void:
 	if not won and (in_macedonia() or in_serbia()) and lives <= 0: save_campaign_checkpoint("playing")
 	if not debug_run and level < BRIMSTONE.LEVEL:
 		erase_campaign_save()
+	play_arcade_sfx("victory" if won else "game_over")
 	state = "victory" if won else "gameover"
 	victory_show_scores = false
 	new_personal_record = score > 0 and (high_scores.is_empty() or score > int(high_scores[0]["score"]))
@@ -5266,11 +5284,14 @@ func upgrade_cost(kind: int) -> int:
 
 func buy_upgrade(kind: int) -> void:
 	if is_survival_retry_shop() and kind == 3 and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
+		play_arcade_sfx("denied")
 		return # Preparation must not replace an already stronger current weapon.
 	var capped := (kind == 1 and speed_level >= 4) or (kind == 2 and rate_level >= 4) or (kind == 3 and damage_level >= 3) or (kind == 4 and damage_level >= 6) or (kind == 5 and ability_level >= 3) or (kind == 6 and arc_lightning_owned) or (kind == 7 and plasma_cannon_active)
 	if (kind >= 6 and level <= CROATIA_FINAL_LEVEL) or capped or scrap < upgrade_cost(kind):
+		play_arcade_sfx("denied")
 		return
 	scrap -= upgrade_cost(kind)
+	play_arcade_sfx("purchase" if kind in [3,4,6,7] else "upgrade")
 	if kind in [3,4,6,7]: nm_weapon = 0
 	match kind:
 		1: speed_level += 1
@@ -5311,9 +5332,45 @@ func _input(event: InputEvent) -> void:
 		get_debug_selector().handle_key(event)
 		get_viewport().set_input_as_handled()
 
+func menu_sound_state() -> Array:
+	# Only snapshot the active menu. Movement and firing do not allocate snapshots.
+	if game_paused:
+		match pause_screen:
+			"menu": return [pause_menu_selection]
+			"confirm": return [pause_confirm_yes]
+	if state == "menu_options" or (game_paused and pause_screen == "options"):
+		return [options_menu_selection, music_enabled, music_volume, sfx_volume, show_performance_stats, video_pending_mode, video_pending_size]
+	if state == "menu_bindings" or (game_paused and pause_screen == "bindings"):
+		return [binding_selection, binding_capture, binding_notice]
+	match state:
+		"main_menu": return [main_menu_selection]
+		"city_select": return [selected_city]
+		"nm_map": return [nm_selected]
+		"sr_map": return [sr_selected]
+	return []
+
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
+	if not event is InputEventKey or not event.pressed or event.echo: return
+	var previous := state
+	var paused := game_paused
+	var screen := pause_screen
+	var track := paused or state.begins_with("menu_") or state in ["main_menu","city_select","nm_map","sr_map","shop","mission_briefing"]
+	var before: Array
+	if track: before = menu_sound_state()
+	handle_game_key(event)
+	if debug_level_menu or debug_weapon_menu or event.alt_pressed: return
+	if paused != game_paused:
+		play_arcade_sfx("menu_accept" if game_paused else "menu_back")
+	elif track and state not in ["victory", "gameover"]:
+		if previous != state or (paused and screen != pause_screen):
+			var back: bool = event.keycode in [KEY_ESCAPE, KEY_M] or state == "main_menu" or (paused and pause_screen == "menu")
+			play_arcade_sfx("menu_back" if back else "menu_accept")
+		elif before != menu_sound_state():
+			if event.keycode == KEY_ESCAPE: play_arcade_sfx("menu_back")
+			elif event.keycode in [KEY_ENTER, KEY_KP_ENTER]: play_arcade_sfx("menu_accept")
+			else: play_arcade_sfx("menu_move")
+
+func handle_game_key(event: InputEventKey) -> void:
 	if event.keycode in [KEY_ENTER,KEY_KP_ENTER] and event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:
 		toggle_preferred_fullscreen()
 		get_viewport().set_input_as_handled()
@@ -5700,6 +5757,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		elif (event.physical_keycode == bindings[3] or event.keycode == bindings[3]) and ability_time <= 0.0 and ability_cooldown <= 0.0:
 			ability_time = float(ability_level * 2)
+			if ability_time > 0.0: play_arcade_sfx("shield_on")
 			ability_cooldown = 0.0
 	elif state == "gameover" or state == "victory":
 		if awaiting_score_name:
