@@ -138,6 +138,7 @@ var font: Font
 
 # Short synthesized arcade samples. Generated once on startup, never in _draw().
 # Each sound has a small voice pool so fast shooting does not interrupt itself.
+const WEAPON_AUDIO = preload("res://weapon_audio.gd")
 const SFX_SAMPLE_RATE := 22050
 const SFX_VOICE_POOL := 4
 var sfx_streams: Dictionary = {}
@@ -890,21 +891,6 @@ func make_arcade_sound(kind: String) -> AudioStreamWAV:
 	var end_hz := 250.0
 	var amp := 0.29
 	match kind:
-		"shoot":
-			duration = 0.075
-			start_hz = 1100.0
-			end_hz = 410.0
-			amp = 0.21
-		"double_shoot":
-			duration = 0.11
-			start_hz = 990.0
-			end_hz = 365.0
-			amp = 0.19
-		"triple_shoot":
-			duration = 0.145
-			start_hz = 835.0
-			end_hz = 215.0
-			amp = 0.21
 		"shield_hit":
 			duration = 0.11
 			start_hz = 1450.0
@@ -950,14 +936,7 @@ func make_arcade_sound(kind: String) -> AudioStreamWAV:
 		phase += TAU * hz / float(SFX_SAMPLE_RATE)
 		var envelope := pow(1.0 - t, 1.8) * minf(1.0, t * 45.0)
 		var wave := sin(phase)
-		if kind == "double_shoot":
-			# Two rapid retro chirps in a single reusable audio sample.
-			wave = sin(phase * (1.0 if t < 0.50 else 1.32))
-			envelope *= 0.50 + 0.50 * absf(sin(t * TAU * 2.0))
-		elif kind == "triple_shoot":
-			wave = 0.62 * sin(phase) + 0.38 * sin(phase * 1.95)
-			envelope *= 0.48 + 0.52 * absf(sin(t * TAU * 3.0))
-		elif kind == "shield_hit":
+		if kind == "shield_hit":
 			wave = 0.52 * sin(phase) + 0.48 * sin(phase * 2.71)
 		elif kind == "storm_charge":
 			# Three bright pulses over a rising low-frequency charging hum.
@@ -1086,15 +1065,17 @@ func update_sound_volumes() -> void:
 
 
 func setup_arcade_audio() -> void:
-	for kind in ["shoot", "double_shoot", "triple_shoot", "shield_hit", "storm_charge", "hit", "destroy", "pickup", "hurt", "boss"]:
-		var sample := make_arcade_sound(kind)
+	for kind in WEAPON_AUDIO.LENGTHS.keys() + ["shield_hit", "storm_charge", "hit", "destroy", "pickup", "hurt", "boss"]:
+		var sample := WEAPON_AUDIO.render(kind, SFX_SAMPLE_RATE) if WEAPON_AUDIO.LENGTHS.has(kind) else make_arcade_sound(kind)
 		sfx_streams[kind] = sample
 		var players: Array[AudioStreamPlayer] = []
-		var voice_count := 1 if kind == "storm_charge" else SFX_VOICE_POOL
+		var voice_count := 1 if kind in ["storm_charge", "brimstone_ignite", "final_beam"] else SFX_VOICE_POOL
 		for voice in range(voice_count):
 			var player := AudioStreamPlayer.new()
 			player.stream = sample
-			player.volume_db = -14.0 if kind in ["shoot", "double_shoot", "triple_shoot", "hit"] else (-12.0 if kind == "shield_hit" else -9.0)
+			if WEAPON_AUDIO.LENGTHS.has(kind):
+				player.pitch_scale = WEAPON_AUDIO.PITCH[voice % WEAPON_AUDIO.PITCH.size()]
+			player.volume_db = -14.0 if (WEAPON_AUDIO.LENGTHS.has(kind) or kind == "hit") else (-12.0 if kind == "shield_hit" else -9.0)
 			sfx_base_db[kind] = player.volume_db
 			add_child(player)
 			players.append(player)
@@ -3848,7 +3829,7 @@ func fire_weapon_pattern() -> bool:
 		plasma_shot_sequence += 1
 		player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2(0.0, -BULLET_SPEED * 4.95), "plasma": true, "plasma_id": plasma_shot_sequence, "pierces": 0,
 			"damage": 21.6, "boss_damage": 21.6, "armor_damage": 3})
-		play_arcade_sfx("shoot")
+		play_arcade_sfx("plasma_shoot")
 		return true
 	# Arc Lightning replaces Single/Double/Triple while equipped.
 	if arc_lightning_owned:
@@ -3857,7 +3838,7 @@ func fire_weapon_pattern() -> bool:
 			player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2.ZERO, "arc": true,"arc_pulse":true,"age":0.0,"seed":float(arc_pulse_serial)*137.73,
 				"damage": 8.0, "boss_damage": 8.0, "armor_damage": 2})
 			arc_lightning_cooldown = ARC_LIGHTNING_COOLDOWN * maxf(0.12,0.34-rate_level*0.05)/0.34
-			play_arcade_sfx("shoot")
+			play_arcade_sfx("arc_shoot")
 			return true
 		return false
 	if damage_level >= 6:
@@ -4529,7 +4510,9 @@ func _notification(what: int) -> void:
 		save_video_settings()
 
 func activate_brimstone() -> bool:
-	return COMBAT_PROGRESS.activate(self)
+	if not COMBAT_PROGRESS.activate(self): return false
+	play_arcade_sfx("brimstone_ignite")
+	return true
 
 func update_brimstone_skill(delta: float) -> void:
 	COMBAT_PROGRESS.update(self,delta)
@@ -4666,7 +4649,7 @@ func resolve_arc_pulse(bullet: Dictionary) -> void:
 	if first >= 0: arc_chain_impact(first,enhanced,muzzle,pulse_seed)
 	else:
 		arc_lightning_effects.append({"from":muzzle,"to":muzzle-Vector2(0,ARC_FORWARD_RANGE),"time":ARC_PULSE_SECONDS,"duration":ARC_PULSE_SECONDS,"seed":pulse_seed,"brimstone":enhanced,"empty":true})
-	play_arcade_sfx("hit" if first >= 0 else "shoot")
+	if first >= 0: play_arcade_sfx("hit")
 
 func arc_chain_impact(first_index: int, enhanced: bool = false, muzzle: Vector2 = Vector2.INF, pulse_seed: float = 0.0) -> void:
 	# Instant first hit (8), up to two jumps (6, 4.5); each link <=130px.

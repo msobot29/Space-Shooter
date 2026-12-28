@@ -181,7 +181,7 @@ static func fire(g) -> bool:
 	g.finale.beam_time = BEAM_DURATION
 	g.finale.beam_connected = true
 	g.finale.beam_id += 1
-	g.play_arcade_sfx("storm_charge")
+	g.play_arcade_sfx("final_beam")
 	return true
 
 static func update_beam(g, delta: float) -> void:

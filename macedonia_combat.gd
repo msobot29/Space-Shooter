@@ -164,7 +164,7 @@ static func fire_weapon(g) -> bool:
 	g.player_bullets.append({"pos":Vector2(g.player_x,g.PLAYER_Y-34),"velocity":Vector2(0,-450 if tesla else -1500),
 		"tesla":tesla,"prism":not tesla,"age":0.0,"tesla_hits":[],"volley":{"targets":[],"boss":false},
 		"damage":10.0 if tesla else 14.0,"boss_damage":10.0 if tesla else 14.0,"armor_damage":1 if tesla else 2})
-	g.play_arcade_sfx("shoot")
+	g.play_arcade_sfx("tesla_shoot" if tesla else "prism_shoot")
 	return true
 
 static func seen(bullet: Dictionary, enemy: Dictionary) -> bool:
