@@ -312,6 +312,8 @@ var pending_campaign_save: Dictionary = {}
 var save_available := false
 var campaign_loading := false
 var options_menu_selection := 0
+var shop_notice := ""
+var shop_notice_success := false
 var video_size_index := 0
 var video_mode_selection := VIDEO_MODE_WINDOWED
 var video_pending_mode := VIDEO_MODE_WINDOWED
@@ -344,7 +346,7 @@ var hq_elapsed := 0.0
 var hq_dialogue_index := 0
 var departure_destination := "shop" # shop after final boss; map after miniboss
 var game_paused := false
-var pause_screen := "menu" # menu, options, bindings, confirm
+var pause_screen := "menu" # menu, options, bindings, item_guide, confirm
 var pause_menu_selection := 0
 var pause_confirm_yes := false
 var god_mode := false # Local QA toggle (O key), blocks actual life and weapon loss
@@ -993,7 +995,7 @@ func update_retro_music() -> void:
 	var needed := ""
 	if FINALE.active(self) and (state == "playing" or state.begins_with("final_")):
 		needed = "ending" if finale.phase in ["fade","ending"] else "leviathan"
-	elif state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+	elif state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings", "menu_item_guide"]:
 		needed = "menu"
 	elif state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait", "montenegro_travel", "podgorica_intro"]:
 		needed = "boss" if boss_active or state in ["boss_intro", "boss_rewards"] else "stage"
@@ -2311,7 +2313,7 @@ func draw_mission_briefing() -> void:
 	text_at("MISSION OBJECTIVES", 215, 569, 25, Color(1.0, 0.86, 0.49))
 	if briefing_city_index == 4 or briefing_city_index == 7:
 		text_at("- Defeat the final Zone Guardian", 109, 615, 21)
-		text_at("- Secure the regional trophy" if briefing_city_index == 7 else "- Recover the mysterious white orb", 109, 654, 21)
+		text_at("- Secure the area after the battle", 109, 654, 21)
 	else:
 		text_at("- Survive 5 levels in this city", 109, 615, 21)
 		text_at("- Defeat the lieutenant and collect its orb", 109, 654, 20)
@@ -2422,10 +2424,11 @@ func draw_options_menu(in_game: bool = false) -> void:
 		"WINDOW RESOLUTION: %s" % resolution_label,
 		"APPLY VIDEO SETTINGS",
 		"RESTORE VIDEO DEFAULTS",
+		"ITEM GUIDE",
 		"BACK"
 	]
 	for item_index in range(entries.size()):
-		var y := 132.0 + float(item_index) * 52.0
+		var y := 132.0 + float(item_index) * 46.0
 		var active := item_index == options_menu_selection
 		draw_rect(Rect2(left+42, y, 508, 42), Color(0.15, 0.42, 0.69, 0.95) if active else Color(0.07, 0.13, 0.23, 0.95))
 		text_at(entries[item_index], left+58, y + 27.0, 17, Color.WHITE if active else Color(0.78, 0.9, 1.0))
@@ -2436,6 +2439,33 @@ func draw_options_menu(in_game: bool = false) -> void:
 	text_at("CUSTOMIZE YOUR KEYBOARD IN KEYBOARD CONTROLS", left+44, 784, 16, Color(0.88, 0.95, 1.0))
 	text_at("RESIZE THE WINDOW WITH ITS EDGES OR CORNERS", left+73, 813, 15, Color(0.76, 0.89, 1.0))
 	if DEBUG_SELECT.enabled(): text_at("F2 DEBUG  F3 FPS  O GOD MODE", left+157, 836, 15, Color(0.76, 0.88, 1.0))
+
+
+# Public guide: only routine gameplay items. Story discoveries are never listed.
+const ITEM_GUIDE_ROWS := [
+	["SCRAP", "Collect and spend at shops before or after battles."],
+	["EXTRA SPEED", "Adds one speed level, up to level 4."],
+	["EXTRA BULLET", "Adds one simultaneous projectile slot, up to level 8."],
+	["SINGLE / DOUBLE / TRIPLE SHOT", "Stronger pickups equip; matching Double/Triple boost fire rate."],
+	["REDUNDANT WEAPON PICKUPS", "Weaker pickups or a duplicate Single convert to +25 Scrap."],
+	["SCORE MULTIPLIER", "x2, x4 or x6 for 10-15s; active bonuses add together."],
+	["COLORED LIFE ORBS", "Collect all four different colors to earn an extra life."],
+	["MAXED UPGRADES", "A capped speed, capacity or fire-rate pickup awards 10,000 score."]
+]
+
+func draw_item_guide() -> void:
+	draw_menu_background()
+	var left := (W-592.0)*0.5
+	draw_rect(Rect2(left, 54, 592, 852), Color(0.04, 0.09, 0.18, 0.98))
+	draw_rect(Rect2(left, 54, 592, 5), Color(0.29, 0.86, 1.0))
+	text_at("ITEM GUIDE", left+180, 107, 34, Color(0.91, 0.97, 1.0))
+	for i in range(ITEM_GUIDE_ROWS.size()):
+		var item: Array = ITEM_GUIDE_ROWS[i]
+		var y := 137.0 + float(i)*85.0
+		draw_rect(Rect2(left+24, y, 544, 77), Color(0.075, 0.16, 0.27))
+		text_at(item[0], left+39, y+25, 19, Color(0.60, 0.91, 1.0))
+		text_at(item[1], left+39, y+52, 16, Color(0.90, 0.95, 1.0))
+	text_at("ESC / ENTER - BACK TO OPTIONS", left+145, 861, 17, Color(0.74, 0.91, 1.0))
 
 
 func draw_high_scores_screen() -> void:
@@ -3511,6 +3541,7 @@ func draw_campaign_background() -> void:
 		draw_croatian_atmosphere()
 
 func _process(delta: float) -> void:
+	if state != "shop": shop_notice = ""
 	update_window_tracking(delta)
 	sync_playfield_width()
 	if state == "cinematic_intro":
@@ -3527,7 +3558,7 @@ func _process(delta: float) -> void:
 	if not ship_status_gameplay_active() or game_paused or debug_level_menu or debug_weapon_menu:
 		ship_status_open = false
 	update_retro_music()
-	if state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+	if state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings", "menu_item_guide"]:
 		menu_anim_time += delta
 		queue_redraw()
 		return
@@ -4945,6 +4976,32 @@ func show_weapon_pickup_name(weapon_name: String, pickup_color: Color) -> void:
 		bonus_popups.pop_front()
 
 
+func collect_standard_weapon_pickup(grade: int) -> void:
+	if grade < 0 or grade > 2: return
+	var current := COMBAT_PROGRESS.equipped_grade(self)
+	if grade < current or (grade == 0 and current == 0):
+		# Reward useful collection without destroying an investment or blocking a stronger build.
+		scrap += REDUNDANT_WEAPON_SCRAP
+		show_weapon_pickup_name("+%d SCRAP" % REDUNDANT_WEAPON_SCRAP, Color(1.0,0.85,0.35))
+		return
+	if grade == current:
+		if rate_level >= 4:
+			award_max_upgrade_score_bonus()
+		else:
+			rate_level += 1
+			show_weapon_pickup_name("FIRE RATE LV.%d" % rate_level, Color(1.0,0.68,0.32))
+		return
+	damage_level = grade*3
+	nm_weapon = 0
+	arc_lightning_owned = false
+	plasma_cannon_active = false
+	arc_lightning_cooldown = 0.0
+	arc_lightning_effects.clear()
+	single_shot_kills_since_drop = 0
+	show_weapon_pickup_name("DOUBLE SHOT" if grade == 1 else "TRIPLE SHOT", Color(0.45,0.83,1.0) if grade == 1 else Color(0.85,0.62,1.0))
+	explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
+
+
 func update_pickups(delta: float) -> void:
 	var collected_scrap := false
 	for i in range(drops.size() - 1, -1, -1):
@@ -4969,40 +5026,8 @@ func update_pickups(delta: float) -> void:
 					show_weapon_pickup_name("EXTRA BULLET LV.%d" % extra_bullet_level, Color(1.0, 0.72, 0.32))
 				else:
 					award_max_upgrade_score_bonus()
-			elif drops[i].get("kind", "scrap") == "single_shot":
-				nm_weapon = 0
-				damage_level = 0
-				show_weapon_pickup_name("SINGLE SHOT", Color(0.69, 0.94, 1.0))
-				arc_lightning_owned = false
-				plasma_cannon_active = false
-				arc_lightning_effects.clear()
-				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
-			elif drops[i].get("kind", "scrap") == "double_shot":
-				nm_weapon = 0
-				# The last pickup is the active weapon, even when switching tiers.
-				if rate_level >= 4:
-					award_max_upgrade_score_bonus()
-				elif damage_level >= 3 and damage_level < 6:
-					rate_level += 1
-				damage_level = 3
-				show_weapon_pickup_name("DOUBLE SHOT", Color(0.45, 0.83, 1.0))
-				arc_lightning_owned = false
-				plasma_cannon_active = false
-				arc_lightning_effects.clear()
-				single_shot_kills_since_drop = 0
-				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
-			elif drops[i].get("kind", "scrap") == "triple_shot":
-				nm_weapon = 0
-				if rate_level >= 4:
-					award_max_upgrade_score_bonus()
-				elif damage_level >= 6:
-					rate_level += 1
-				damage_level = 6
-				show_weapon_pickup_name("TRIPLE SHOT", Color(0.85, 0.62, 1.0))
-				arc_lightning_owned = false
-				plasma_cannon_active = false
-				arc_lightning_effects.clear()
-				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
+			elif drops[i].get("kind", "scrap") in ["single_shot","double_shot","triple_shot"]:
+				collect_standard_weapon_pickup(["single_shot","double_shot","triple_shot"].find(drops[i]["kind"]))
 			elif drops[i].get("kind", "scrap") == "life_orb":
 				collect_life_orb(int(drops[i]["orb_index"]))
 			elif drops[i].get("kind", "scrap") == "white_orb":
@@ -5264,6 +5289,8 @@ const TRIPLE_SHOT_PRICE := 1580
 # Total for MAX speed: 1730; total for MAX fire rate: 2150.
 const SPEED_UPGRADE_COSTS := [100, 260, 520, 850]
 const FIRE_UPGRADE_COSTS := [125, 325, 650, 1050]
+const CAPACITY_UPGRADE_COSTS := [100, 180, 260, 380, 520, 700, 900, 1150]
+const REDUNDANT_WEAPON_SCRAP := 25
 
 func upgrade_cost(kind: int) -> int:
 	match kind:
@@ -5274,19 +5301,48 @@ func upgrade_cost(kind: int) -> int:
 		5: return 900 if ability_level == 1 else 1800
 		6: return ARC_LIGHTNING_PRICE
 		7: return PLASMA_CANNON_PRICE
+		8: return CAPACITY_UPGRADE_COSTS[mini(extra_bullet_level, CAPACITY_UPGRADE_COSTS.size()-1)]
 	return 99999
 
+
+func shop_item_name(kind: int) -> String:
+	return ["", "Extra Speed", "Rate of Fire", "Double Shot", "Triple Shot", "Shield", "Arc Lightning", "Plasma Cannon", "Extra Bullet"][kind] if kind >= 1 and kind <= 8 else "Unknown item"
+
+
+func upgrade_status(kind: int) -> String:
+	# Single source of truth for shop display and charging.
+	if kind < 1 or kind > 8: return "UNAVAILABLE"
+	if kind in [6,7] and level < BOSNIA_START_LEVEL: return "UNAVAILABLE"
+	var grade := COMBAT_PROGRESS.equipped_grade(self)
+	if (kind == 1 and speed_level >= 4) or (kind == 2 and rate_level >= 4) or (kind == 5 and ability_level >= 3) or (kind == 8 and extra_bullet_level >= EXTRA_BULLET_MAX_LEVEL):
+		return "MAX"
+	if kind in [3,4]:
+		var target_grade := kind-2
+		if grade == target_grade: return "EQUIPPED"
+		if grade > target_grade: return "STRONGER EQUIPPED"
+	if (kind == 6 and grade == 3) or (kind == 7 and grade == 4):
+		return "EQUIPPED"
+	# Regional story primaries can still be selected normally via 8/9/0 in flight.
+	# Never charge Scrap to replace their hidden, already-equipped fallback.
+	if grade >= 5 and (kind == 6 and arc_lightning_owned or kind == 7 and plasma_cannon_active):
+		return "ALREADY BACKUP"
+	return "NEED SCRAP" if scrap < upgrade_cost(kind) else "READY"
+
+
 func buy_upgrade(kind: int) -> void:
-	if is_survival_retry_shop() and kind == 3 and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
-		play_arcade_sfx("denied")
-		return # Preparation must not replace an already stronger current weapon.
-	var capped := (kind == 1 and speed_level >= 4) or (kind == 2 and rate_level >= 4) or (kind == 3 and damage_level >= 3) or (kind == 4 and damage_level >= 6) or (kind == 5 and ability_level >= 3) or (kind == 6 and arc_lightning_owned) or (kind == 7 and plasma_cannon_active)
-	if (kind >= 6 and level <= CROATIA_FINAL_LEVEL) or capped or scrap < upgrade_cost(kind):
+	var status := upgrade_status(kind)
+	shop_notice_success = false
+	if status != "READY":
+		shop_notice = "%s: need %d more Scrap" % [shop_item_name(kind), upgrade_cost(kind)-scrap] if status == "NEED SCRAP" else "%s: %s" % [shop_item_name(kind), status]
 		play_arcade_sfx("denied")
 		return
-	scrap -= upgrade_cost(kind)
+	var cost := upgrade_cost(kind)
+	scrap -= cost
 	play_arcade_sfx("purchase" if kind in [3,4,6,7] else "upgrade")
-	if kind in [3,4,6,7]: nm_weapon = 0
+	if kind in [3,4,6,7]:
+		nm_weapon = 0
+		arc_lightning_cooldown = 0.0
+		arc_lightning_effects.clear()
 	match kind:
 		1: speed_level += 1
 		2: rate_level += 1
@@ -5305,8 +5361,31 @@ func buy_upgrade(kind: int) -> void:
 		7:
 			plasma_cannon_active = true
 			arc_lightning_owned = false
+		8: extra_bullet_level += 1
+	shop_notice = "%s %s (-%d Scrap)" % [shop_item_name(kind), "equipped" if kind in [3,4,6,7] else "upgraded", cost]
+	shop_notice_success = true
 	if state == "shop":
 		save_campaign_checkpoint("survival_retry_shop" if is_survival_retry_shop() else ("pre_boss_shop" if pre_boss_shop else "shop"))
+
+
+func shop_offer_detail(kind: int) -> String:
+	match kind:
+		1:
+			var now := int(BASE_SPEED+speed_level*SPEED_STEP)
+			var next := int(BASE_SPEED+mini(speed_level+1,4)*SPEED_STEP)
+			return "Lv.%d/4  |  %d -> %d px/s" % [speed_level,now,next]
+		2:
+			return "Lv.%d/4  |  %.2f -> %.2f volleys/s max" % [rate_level,shots_per_second(),shots_per_second(mini(rate_level+1,4))]
+		3: return "Two forward shots | 4 damage each"
+		4: return "Three spread shots | 7 damage each"
+		5:
+			return "Lv.%d/3  |  %ds -> %ds active; %ds recharge" % [ability_level,ability_level*2,mini(ability_level+1,3)*2,int(ABILITY_COOLDOWN)]
+		6: return "Chains across up to 3 targets | replaces primary"
+		7: return "Fast piercing bolt, 21.6 base damage | replaces primary"
+		8:
+			return "Lv.%d/%d  |  %d -> %d active projectiles" % [extra_bullet_level,EXTRA_BULLET_MAX_LEVEL,5+extra_bullet_level,5+mini(extra_bullet_level+1,EXTRA_BULLET_MAX_LEVEL)]
+	return ""
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo and (event.keycode == KEY_F or event.physical_keycode == KEY_F):
@@ -5357,7 +5436,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		play_arcade_sfx("menu_accept" if game_paused else "menu_back")
 	elif track and state not in ["victory", "gameover"]:
 		if previous != state or (paused and screen != pause_screen):
-			var back: bool = event.keycode in [KEY_ESCAPE, KEY_M] or state == "main_menu" or (paused and pause_screen == "menu")
+			var back: bool = event.keycode in [KEY_ESCAPE, KEY_M] or state == "main_menu" or previous == "menu_item_guide" or (paused and screen == "item_guide") or (paused and pause_screen == "menu")
 			play_arcade_sfx("menu_back" if back else "menu_accept")
 		elif before != menu_sound_state():
 			if event.keycode == KEY_ESCAPE: play_arcade_sfx("menu_back")
@@ -5387,6 +5466,14 @@ func handle_game_key(event: InputEventKey) -> void:
 	if event.keycode == KEY_F2 and not state in ["montenegro_travel","podgorica_intro","nm_travel","city_flight","menu_bindings"]:
 		if state.begins_with("nm_") and game_paused: return
 		get_debug_selector().open()
+		return
+	if state == "menu_item_guide" or (game_paused and pause_screen == "item_guide"):
+		if event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER]:
+			if game_paused:
+				pause_screen = "options"
+			else:
+				state = "menu_options"
+		queue_redraw()
 		return
 	if FINALE.input(self,event) or ORB_PROGRESS.input(self,event) or SR_FLOW.input(self,event) or MAC_FLOW.input(self,event): return
 	if state == "montenegro_travel":
@@ -5534,7 +5621,7 @@ func handle_game_key(event: InputEventKey) -> void:
 		queue_redraw()
 		return
 	# F4 weapon selection is independent of F2 level select.
-	if event.keycode == KEY_F4 and not state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+	if event.keycode == KEY_F4 and not state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings", "menu_item_guide"]:
 		debug_weapon_menu = not debug_weapon_menu
 		if debug_weapon_menu:
 			ship_status_open = false
@@ -5604,9 +5691,9 @@ func handle_game_key(event: InputEventKey) -> void:
 				else:
 					state = "main_menu"
 			KEY_UP:
-				options_menu_selection = posmod(options_menu_selection - 1, 10)
+				options_menu_selection = posmod(options_menu_selection - 1, 11)
 			KEY_DOWN:
-				options_menu_selection = posmod(options_menu_selection + 1, 10)
+				options_menu_selection = posmod(options_menu_selection + 1, 11)
 			KEY_LEFT:
 				if options_menu_selection in [5,6]:
 					update_video_option(-1)
@@ -5657,6 +5744,11 @@ func handle_game_key(event: InputEventKey) -> void:
 						binding_selection = 0
 						binding_notice = ""
 					9:
+						if game_paused:
+							pause_screen = "item_guide"
+						else:
+							state = "menu_item_guide"
+					10:
 						if game_paused:
 							pause_screen = "menu"
 						else:
@@ -5724,6 +5816,7 @@ func handle_game_key(event: InputEventKey) -> void:
 			KEY_5: buy_upgrade(5)
 			KEY_6: buy_upgrade(6)
 			KEY_7: buy_upgrade(7)
+			KEY_8: buy_upgrade(8)
 
 			KEY_ENTER, KEY_KP_ENTER:
 				if in_macedonia() and nm_shop_mode != "":
@@ -5836,8 +5929,48 @@ func equipped_weapon_name() -> String:
 		return "DOUBLE"
 	return "SINGLE"
 
-func shots_per_second() -> float:
-	return (0.8 if plasma_cannon_active and nm_weapon == 0 else 1.0) / maxf(0.12, 0.34 - float(rate_level) * 0.05)
+func shots_per_second(at_level: int = -1) -> float:
+	var current_rate := rate_level if at_level < 0 else clampi(at_level,0,4)
+	var interval := maxf(0.12,0.34-float(current_rate)*0.05)
+	if nm_weapon == 0 and arc_lightning_owned and not plasma_cannon_active:
+		interval *= ARC_LIGHTNING_COOLDOWN/0.34
+	elif nm_weapon == 0 and plasma_cannon_active:
+		interval /= 0.8
+	return 1.0/interval
+
+func draw_upgrade_shop() -> void:
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+	draw_rect(Rect2(42, 164, 636, 670), Color(0.045,0.10,0.19,0.98))
+	draw_rect(Rect2(42, 164, 636, 4), Color(0.29,0.86,1.0))
+	var title := "%s - LEVEL %d SHOP" % [city_name(),level] if nm_shop_mode == "level" else ("LEVEL 51 - RETRY SHOP" if is_survival_retry_shop() else ("PRE-BOSS SHOP - %s" % city_name() if pre_boss_shop else "%s LIBERATED!" % city_name()))
+	text_at(title, 68, 205, 25, Color(0.88,0.96,1.0))
+	text_at("SCRAP: %d" % scrap, 68, 242, 25, Color(0.95,0.85,0.30))
+	text_at("CURRENT: %s" % equipped_weapon_name(), 68, 266, 16, Color(0.63,0.91,1.0))
+	var offers := [1,2,3,4,5]
+	if level >= BOSNIA_START_LEVEL: offers.append_array([6,7])
+	offers.append(8)
+	for i in range(offers.size()):
+		var kind: int = offers[i]
+		var y := 282.0+float(i)*53.0
+		var status := upgrade_status(kind)
+		var allowed := status == "READY"
+		draw_rect(Rect2(61,y,598,49), Color(0.085,0.18,0.29) if allowed else Color(0.065,0.13,0.23))
+		var tint := Color(0.65,0.91,1.0) if allowed else Color(0.63,0.72,0.81)
+		text_at("%d   %s" % [kind,shop_item_name(kind)], 73,y+20,19,tint)
+		text_at(shop_offer_detail(kind), 73,y+40,15,Color(0.82,0.89,0.95))
+		var cost_label := "%d Scrap" % upgrade_cost(kind) if status in ["READY","NEED SCRAP"] else status
+		if status == "NEED SCRAP": cost_label += "  (short %d)" % (upgrade_cost(kind)-scrap)
+		var cost_width := font.get_string_size(cost_label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+		text_at(cost_label,645-cost_width,y+20,16,Color(0.64,1.0,0.76) if allowed else (Color(1.0,0.68,0.43) if status == "NEED SCRAP" else Color(0.62,0.79,0.89)))
+	var footer_y := 282.0+float(offers.size())*53.0+11.0
+	if not shop_notice.is_empty():
+		text_at(shop_notice, 68,footer_y+16,17,Color(0.63,1.0,0.72) if shop_notice_success else Color(1.0,0.69,0.45))
+	else:
+		text_at("PRESS ITEM NUMBER TO BUY  |  Life loss can reduce upgrades.",68,footer_y+16,16,Color(0.79,0.90,1.0))
+	text_at("ENTER - BEGIN LEVEL %d" % level if nm_shop_mode == "level" else ("ENTER - RETRY LEVEL 51" if is_survival_retry_shop() else ("ENTER - FACE THE GUARDIAN" if pre_boss_shop else ("ENTER - VIEW RESULTS" if level >= MAX_LEVEL else "ENTER - NEXT MISSION"))), 68,footer_y+51,20,Color(0.4,0.9,1.0))
+	text_at("M / ESC - MAIN MENU (SAVED)", 68,footer_y+76,15,Color(0.74,0.95,0.79))
+	draw_set_transform(Vector2.ZERO)
+
 
 func draw_final_orb_speech() -> void:
 	# A readable two-part conversation anchored above the moving player ship.
@@ -6063,6 +6196,8 @@ func draw_game_pause_overlay() -> void:
 			draw_options_menu(true)
 		elif pause_screen == "bindings":
 			draw_bindings_menu()
+		elif pause_screen == "item_guide":
+			draw_item_guide()
 		elif pause_screen == "confirm":
 			draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 			draw_rect(Rect2(65, 319, 590, 308), Color(0.06, 0.11, 0.23, 0.99))
@@ -6123,6 +6258,9 @@ func _draw() -> void:
 		return
 	if state == "menu_bindings":
 		draw_bindings_menu()
+		return
+	if state == "menu_item_guide":
+		draw_item_guide()
 		return
 	if state == "menu_highscores":
 		draw_high_scores_screen()
@@ -6377,42 +6515,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 		draw_final_orb_speech()
 	if state == "shop":
-		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
-		draw_rect(Rect2(52, 165, 616, 620), Color(0.07, 0.12, 0.23, 0.96))
-		text_at("%s - LEVEL %d SHOP" % [city_name(),level] if nm_shop_mode == "level" else ("LEVEL 51 - RETRY SHOP" if is_survival_retry_shop() else ("PRE-BOSS SHOP - %s" % city_name() if pre_boss_shop else "%s LIBERATED!" % city_name())), 80 if nm_shop_mode == "level" else 136, 250, 27)
-		text_at("SCRAP: %d" % scrap, 250, 296, 26, Color(0.95, 0.85, 0.3))
-		if speed_level >= 4:
-			text_at("1 - Extra Speed: MAX", 105, 353, 22)
-		else:
-			text_at("1 - Extra Speed Lv.%d/4  (%d)" % [speed_level, upgrade_cost(1)], 105, 353, 22)
-		if rate_level >= 4:
-			text_at("2 - Rate of Fire: MAX", 105, 407, 22)
-		else:
-			text_at("2 - Rate of Fire Lv.%d/4 (%d)" % [rate_level, upgrade_cost(2)], 105, 407, 22)
-		if is_survival_retry_shop() and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
-			text_at("3 - Double Shot: STRONGER EQUIPPED", 105, 461, 19, Color(0.25, 0.66, 1.0))
-		elif damage_level >= 3:
-			text_at("3 - Double Shot: OWNED", 105, 461, 22, Color(0.25, 0.66, 1.0))
-		else:
-			text_at("3 - Double Shot (%d Scrap)" % upgrade_cost(3), 105, 461, 22, Color(0.25, 0.66, 1.0))
-		if damage_level >= 6:
-			text_at("4 - Triple Shot: OWNED", 105, 515, 22, Color(0.78, 0.55, 1.0))
-		else:
-			text_at("4 - Triple Shot (%d Scrap)" % upgrade_cost(4), 105, 515, 22, Color(0.78, 0.55, 1.0))
-		if ability_level >= 3:
-			text_at("5 - Shield Upgrade: MAX", 105, 569, 22)
-		else:
-			text_at("5 - Shield Upgrade Lv.%d/3 (%d)" % [ability_level, upgrade_cost(5)], 105, 569, 22)
-		if level >= BOSNIA_START_LEVEL:
-			text_at("6 - ARC LIGHTNING: OWNED" if arc_lightning_owned else "6 - ARC LIGHTNING (3200 Scrap)", 105, 601, 19, Color(0.53,0.84,1.0))
-			text_at("7 - PLASMA CANNON: OWNED" if plasma_cannon_active else "7 - PLASMA CANNON (2500 Scrap)", 105, 628, 19, Color(0.48,1.0,0.69))
-		# In-shop ship stats are live and update immediately after a purchase.
-		text_at("SHIP SPEED  %d px/s  Lv.%d/4" % [int(BASE_SPEED + speed_level * SPEED_STEP), speed_level], 105, 662, 16, Color(0.55, 0.83, 1.0))
-		text_at("FIRE RATE  %.2f shots/s  Lv.%d/4" % [shots_per_second(), rate_level], 105, 682, 16, Color(1.0, 0.65, 0.5))
-		text_at("%s  |  SHIELD Lv.%d/3" % [equipped_weapon_name(), ability_level], 105, 703, 16, Color(0.6, 0.96, 0.76))
-		text_at("ENTER - BEGIN LEVEL %d" % level if nm_shop_mode == "level" else ("ENTER - RETRY LEVEL 51" if is_survival_retry_shop() else ("ENTER - FACE THE GUARDIAN" if pre_boss_shop else ("ENTER - View results" if level >= MAX_LEVEL else "ENTER - Next mission"))), 137, 743, 18, Color(0.4, 0.9, 1.0))
-		text_at("M / ESC - MAIN MENU (SAVED)", 163, 766, 15, Color(0.74, 0.95, 0.79))
-		draw_set_transform(Vector2.ZERO)
+		draw_upgrade_shop()
 	elif state == "gameover" or state == "victory":
 		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 		if state == "victory" and not awaiting_score_name and not victory_show_scores:
