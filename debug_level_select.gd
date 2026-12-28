@@ -141,6 +141,8 @@ func launch() -> void:
 	if is_instance_valid(g.debug_wipe): g.debug_wipe.cancel()
 	close()
 	g.debug_weapon_menu = false
+	g.ability_time = 0.0
+	g.ability_cooldown = 0.0
 	g.level = clampi(g.debug_selected_level,1,100)
 	g.nm_shop_mode = ""
 	g.nm_shop_prepared_level = 0
