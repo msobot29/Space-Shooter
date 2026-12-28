@@ -95,6 +95,7 @@ static func complete(g) -> void:
 		# Persist the reserved entry immediately, so closing during the final
 		# pickup window cannot replay 99. The normal reward gate keeps rewards
 		# visible and collectible before displaying the development message.
+		g.play_arcade_sfx("level_clear")
 		g.level = 100
 		g.sr_completed = 4
 		g.save_campaign_checkpoint("sr_final")
@@ -103,12 +104,14 @@ static func complete(g) -> void:
 		else: g.FINALE.start(g)
 	elif SR.miniboss(g.level):
 		if g.sr_completed != SR.slot(g.level): return
+		g.play_arcade_sfx("level_clear")
 		g.sr_completed += 1
 		g.sr_city_shop = true
 		g.pre_boss_shop = false
 		g.state = "shop"
 		g.save_campaign_checkpoint("sr_city_shop")
 	else:
+		g.play_arcade_sfx("level_clear")
 		g.level += 1
 		g.begin_level_transition()
 

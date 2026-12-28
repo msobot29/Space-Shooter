@@ -138,13 +138,17 @@ var font: Font
 
 # Short synthesized arcade samples. Generated once on startup, never in _draw().
 # Each sound has a small voice pool so fast shooting does not interrupt itself.
+const WEAPON_AUDIO = preload("res://weapon_audio.gd")
+const UI_AUDIO = preload("res://ui_audio.gd")
+const COMBAT_AUDIO = preload("res://combat_audio.gd")
+var combat_audio := COMBAT_AUDIO.new()
 const SFX_SAMPLE_RATE := 22050
 const SFX_VOICE_POOL := 4
 var sfx_streams: Dictionary = {}
 var sfx_voices: Dictionary = {}
 var sfx_next_voice: Dictionary = {}
 
-# Original looping chiptune themes, rendered once at startup.
+# Level music remains procedural until the regional tracks arrive.
 # No internet downloads or copyrighted music samples are needed.
 const MUSIC_SAMPLE_RATE := 11025
 const MUSIC_STEP_SECONDS := 0.25
@@ -308,6 +312,8 @@ var pending_campaign_save: Dictionary = {}
 var save_available := false
 var campaign_loading := false
 var options_menu_selection := 0
+var shop_notice := ""
+var shop_notice_success := false
 var video_size_index := 0
 var video_mode_selection := VIDEO_MODE_WINDOWED
 var video_pending_mode := VIDEO_MODE_WINDOWED
@@ -340,7 +346,7 @@ var hq_elapsed := 0.0
 var hq_dialogue_index := 0
 var departure_destination := "shop" # shop after final boss; map after miniboss
 var game_paused := false
-var pause_screen := "menu" # menu, options, bindings, confirm
+var pause_screen := "menu" # menu, options, bindings, item_guide, confirm
 var pause_menu_selection := 0
 var pause_confirm_yes := false
 var god_mode := false # Local QA toggle (O key), blocks actual life and weapon loss
@@ -890,56 +896,16 @@ func make_arcade_sound(kind: String) -> AudioStreamWAV:
 	var end_hz := 250.0
 	var amp := 0.29
 	match kind:
-		"shoot":
-			duration = 0.075
-			start_hz = 1100.0
-			end_hz = 410.0
-			amp = 0.21
-		"double_shoot":
-			duration = 0.11
-			start_hz = 990.0
-			end_hz = 365.0
-			amp = 0.19
-		"triple_shoot":
-			duration = 0.145
-			start_hz = 835.0
-			end_hz = 215.0
-			amp = 0.21
-		"shield_hit":
-			duration = 0.11
-			start_hz = 1450.0
-			end_hz = 620.0
-			amp = 0.25
 		"storm_charge":
 			duration = 1.28
 			start_hz = 95.0
 			end_hz = 320.0
 			amp = 0.30
-		"hit":
-			duration = 0.065
-			start_hz = 340.0
-			end_hz = 120.0
-			amp = 0.19
-		"destroy":
-			duration = 0.19
-			start_hz = 190.0
-			end_hz = 45.0
-			amp = 0.32
 		"pickup":
 			duration = 0.16
 			start_hz = 550.0
 			end_hz = 1100.0
 			amp = 0.20
-		"hurt":
-			duration = 0.24
-			start_hz = 320.0
-			end_hz = 65.0
-			amp = 0.36
-		"boss":
-			duration = 0.38
-			start_hz = 270.0
-			end_hz = 48.0
-			amp = 0.38
 	var frames := int(duration * float(SFX_SAMPLE_RATE))
 	var pcm := PackedByteArray()
 	pcm.resize(frames * 2)
@@ -950,21 +916,10 @@ func make_arcade_sound(kind: String) -> AudioStreamWAV:
 		phase += TAU * hz / float(SFX_SAMPLE_RATE)
 		var envelope := pow(1.0 - t, 1.8) * minf(1.0, t * 45.0)
 		var wave := sin(phase)
-		if kind == "double_shoot":
-			# Two rapid retro chirps in a single reusable audio sample.
-			wave = sin(phase * (1.0 if t < 0.50 else 1.32))
-			envelope *= 0.50 + 0.50 * absf(sin(t * TAU * 2.0))
-		elif kind == "triple_shoot":
-			wave = 0.62 * sin(phase) + 0.38 * sin(phase * 1.95)
-			envelope *= 0.48 + 0.52 * absf(sin(t * TAU * 3.0))
-		elif kind == "shield_hit":
-			wave = 0.52 * sin(phase) + 0.48 * sin(phase * 2.71)
-		elif kind == "storm_charge":
+		if kind == "storm_charge":
 			# Three bright pulses over a rising low-frequency charging hum.
 			wave = 0.72 * sin(phase) + 0.28 * sin(phase * 3.0)
 			envelope = (0.22 + 0.78 * t) * (0.40 + 0.60 * pow(absf(sin(t * TAU * 3.0)), 8.0))
-		elif kind == "destroy" or kind == "boss" or kind == "hurt":
-			wave = 0.65 * sin(phase) + 0.35 * sin(phase * 2.37)
 		var sample := clampi(int(wave * envelope * amp * 32767.0), -32767, 32767)
 		pcm.encode_s16(i * 2, sample)
 	var stream := AudioStreamWAV.new()
@@ -979,29 +934,12 @@ func music_note_hz(note: int) -> float:
 	return 440.0 * pow(2.0, (float(note) - 69.0) / 12.0)
 
 
-func generate_retro_music(theme: String) -> AudioStreamWAV:
-	# Three original 8-second chiptune arrangements at 120 BPM.
-	# Frequencies and envelopes are sampled into 16-bit WAV once, not per frame.
-	var lead: Array[int] = []
-	var bass: Array[int] = []
+func generate_stage_music() -> AudioStreamWAV:
+	# Existing level loop, independent of the four non-stage cues.
 	var tempo_amp := 0.24
-	match theme:
-		"menu":
-			lead = [72, -1, 76, 79, 76, -1, 74, 72, 71, -1, 74, 76, 79, -1, 76, 74,
-				72, -1, 76, 79, 83, -1, 79, 76, 74, -1, 72, 74, 76, -1, 71, -1]
-			bass = [45, 45, 48, 48, 43, 43, 41, 41]
-		"stage":
-			lead = [76, -1, 79, 83, 81, -1, 79, 76, 74, -1, 76, 79, 76, -1, 72, 74,
-				76, -1, 79, 83, 86, -1, 83, 79, 81, -1, 79, 76, 74, 76, 72, -1]
-			bass = [40, 40, 43, 40, 45, 45, 43, 40]
-		"boss":
-			lead = [64, 67, 70, -1, 64, 67, 72, 70, 63, 66, 69, -1, 63, 66, 73, 69,
-				64, 67, 70, 76, 75, 70, 67, -1, 63, 66, 69, 75, 73, 69, 66, -1]
-			bass = [40, 40, 39, 39, 38, 38, 35, 35]
-		"victory":
-			lead = [72, -1, 76, 79, 84, -1, 79, 76, 77, -1, 81, 84, 88, -1, 84, 81,
-				79, -1, 83, 86, 91, 88, 86, 83, 84, -1, 88, 91, 96, -1, 91, -1]
-			bass = [48, 48, 53, 53, 55, 55, 48, 48]
+	var lead: Array[int] = [76, -1, 79, 83, 81, -1, 79, 76, 74, -1, 76, 79, 76, -1, 72, 74,
+		76, -1, 79, 83, 86, -1, 83, 79, 81, -1, 79, 76, 74, 76, 72, -1]
+	var bass: Array[int] = [40, 40, 43, 40, 45, 45, 43, 40]
 	var total_frames := int(float(MUSIC_STEPS) * MUSIC_STEP_SECONDS * float(MUSIC_SAMPLE_RATE))
 	var pcm := PackedByteArray()
 	pcm.resize(total_frames * 2)
@@ -1041,9 +979,11 @@ func generate_retro_music(theme: String) -> AudioStreamWAV:
 
 
 func setup_retro_music() -> void:
-	music_streams["ending"] = FINAL_ART.memorial_music()
-	for theme in ["menu", "stage", "boss", "victory"]:
-		music_streams[theme] = generate_retro_music(theme)
+	music_streams["stage"] = generate_stage_music()
+	music_streams["menu"] = preload("res://music/menu.ogg")
+	music_streams["boss"] = preload("res://music/boss.ogg")
+	music_streams["leviathan"] = preload("res://music/leviathan.ogg")
+	music_streams["ending"] = preload("res://music/ending.ogg")
 	music_player = AudioStreamPlayer.new()
 	music_player.volume_db = linear_to_db(music_volume)
 	add_child(music_player)
@@ -1054,13 +994,13 @@ func update_retro_music() -> void:
 		return
 	var needed := ""
 	if FINALE.active(self) and (state == "playing" or state.begins_with("final_")):
-		needed = "ending" if finale.phase in ["fade","ending"] else "boss"
-	elif state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+		needed = "ending" if finale.phase in ["fade","ending"] else "leviathan"
+	elif state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings", "menu_item_guide"]:
 		needed = "menu"
 	elif state in ["playing", "intermission", "boss_intro", "boss_rewards", "shop_arrival", "pre_boss_shop_wait", "montenegro_travel", "podgorica_intro"]:
 		needed = "boss" if boss_active or state in ["boss_intro", "boss_rewards"] else "stage"
 	elif state == "victory":
-		needed = "victory"
+		needed = "ending"
 	if not music_enabled or needed.is_empty():
 		music_player.stop()
 		current_music = ""
@@ -1070,10 +1010,19 @@ func update_retro_music() -> void:
 		music_player.stream = music_streams[needed]
 		music_player.play()
 	music_player.stream_paused = game_paused or debug_level_menu or debug_weapon_menu
-	music_player.volume_db = -80.0 if music_volume <= 0.0 else linear_to_db(music_volume)
+	music_player.volume_db = music_gain_db()
 	if FINALE.active(self) and state.begins_with("final_"):
 		if finale.phase == "ending": music_player.volume_db -= 9.0
 		elif finale.phase == "fade": music_player.volume_db -= 9.0*clampf(float(finale.elapsed)/2.5,0,1)
+
+
+func music_gain_db() -> float:
+	if music_volume <= 0.0: return -80.0
+	# Match the quieter existing stage loop and leave room for combat warnings.
+	var trim := 0.0 if current_music == "stage" else -9.0
+	if current_music == "leviathan" and finale.get("phase","") in ["hq","delivery","charge"]:
+		trim -= 5.0
+	return linear_to_db(music_volume) + trim
 
 
 func update_sound_volumes() -> void:
@@ -1082,19 +1031,36 @@ func update_sound_volumes() -> void:
 		for player in players:
 			player.volume_db = -80.0 if sfx_volume <= 0.0 else float(sfx_base_db[kind]) + linear_to_db(sfx_volume)
 	if music_player != null:
-		music_player.volume_db = -80.0 if music_volume <= 0.0 else linear_to_db(music_volume)
+		music_player.volume_db = music_gain_db()
 
 
 func setup_arcade_audio() -> void:
-	for kind in ["shoot", "double_shoot", "triple_shoot", "shield_hit", "storm_charge", "hit", "destroy", "pickup", "hurt", "boss"]:
-		var sample := make_arcade_sound(kind)
+	for kind in WEAPON_AUDIO.LENGTHS.keys() + COMBAT_AUDIO.CUES.keys() + UI_AUDIO.CUES.keys() + ["storm_charge", "pickup"]:
+		var sample: AudioStreamWAV
+		var gain := -9.0
+		if WEAPON_AUDIO.LENGTHS.has(kind):
+			sample = WEAPON_AUDIO.render(kind, SFX_SAMPLE_RATE)
+			gain = -14.0
+		elif UI_AUDIO.CUES.has(kind):
+			sample = UI_AUDIO.render(kind, SFX_SAMPLE_RATE)
+			gain = float(UI_AUDIO.CUES[kind][1])
+		elif COMBAT_AUDIO.CUES.has(kind):
+			sample = COMBAT_AUDIO.render(kind, SFX_SAMPLE_RATE)
+			gain = float(COMBAT_AUDIO.CUES[kind][1])
+		else:
+			sample = make_arcade_sound(kind)
 		sfx_streams[kind] = sample
 		var players: Array[AudioStreamPlayer] = []
-		var voice_count := 1 if kind == "storm_charge" else SFX_VOICE_POOL
+		var voice_count := 1 if kind in ["storm_charge", "brimstone_ignite", "final_beam"] else SFX_VOICE_POOL
+		if UI_AUDIO.CUES.has(kind): voice_count = int(UI_AUDIO.CUES[kind][2])
 		for voice in range(voice_count):
 			var player := AudioStreamPlayer.new()
 			player.stream = sample
-			player.volume_db = -14.0 if kind in ["shoot", "double_shoot", "triple_shoot", "hit"] else (-12.0 if kind == "shield_hit" else -9.0)
+			if WEAPON_AUDIO.LENGTHS.has(kind):
+				player.pitch_scale = WEAPON_AUDIO.PITCH[voice % WEAPON_AUDIO.PITCH.size()]
+			elif kind == "scrap":
+				player.pitch_scale = [1.0, 1.045, 0.976][voice]
+			player.volume_db = gain
 			sfx_base_db[kind] = player.volume_db
 			add_child(player)
 			players.append(player)
@@ -1103,7 +1069,7 @@ func setup_arcade_audio() -> void:
 
 
 func play_arcade_sfx(kind: String) -> void:
-	if not sfx_voices.has(kind):
+	if not sfx_voices.has(kind) or not combat_audio.admit(kind, Time.get_ticks_msec()):
 		return
 	var players: Array[AudioStreamPlayer] = sfx_voices[kind]
 	var voice_index: int = sfx_next_voice[kind]
@@ -2127,7 +2093,9 @@ func cycle_city(direction: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var old_state := state
 	if SR_FLOW.mouse_input(self,event) or MAC_FLOW.mouse_input(self,event):
+		play_arcade_sfx("menu_accept" if state != old_state else "denied")
 		if is_inside_tree(): get_viewport().set_input_as_handled()
 		return
 	if state != "city_select" or debug_level_menu or debug_weapon_menu:
@@ -2136,6 +2104,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		for city_index in range(CITY_POINTS.size()):
 			if city_selectable(city_index) and event.position.distance_to(CITY_POINTS[city_index]) <= 34.0:
 				show_mission_briefing(city_index)
+				play_arcade_sfx("menu_accept")
 				get_viewport().set_input_as_handled()
 				break
 
@@ -2344,7 +2313,7 @@ func draw_mission_briefing() -> void:
 	text_at("MISSION OBJECTIVES", 215, 569, 25, Color(1.0, 0.86, 0.49))
 	if briefing_city_index == 4 or briefing_city_index == 7:
 		text_at("- Defeat the final Zone Guardian", 109, 615, 21)
-		text_at("- Secure the regional trophy" if briefing_city_index == 7 else "- Recover the mysterious white orb", 109, 654, 21)
+		text_at("- Secure the area after the battle", 109, 654, 21)
 	else:
 		text_at("- Survive 5 levels in this city", 109, 615, 21)
 		text_at("- Defeat the lieutenant and collect its orb", 109, 654, 20)
@@ -2455,10 +2424,11 @@ func draw_options_menu(in_game: bool = false) -> void:
 		"WINDOW RESOLUTION: %s" % resolution_label,
 		"APPLY VIDEO SETTINGS",
 		"RESTORE VIDEO DEFAULTS",
+		"ITEM GUIDE",
 		"BACK"
 	]
 	for item_index in range(entries.size()):
-		var y := 132.0 + float(item_index) * 52.0
+		var y := 132.0 + float(item_index) * 46.0
 		var active := item_index == options_menu_selection
 		draw_rect(Rect2(left+42, y, 508, 42), Color(0.15, 0.42, 0.69, 0.95) if active else Color(0.07, 0.13, 0.23, 0.95))
 		text_at(entries[item_index], left+58, y + 27.0, 17, Color.WHITE if active else Color(0.78, 0.9, 1.0))
@@ -2469,6 +2439,33 @@ func draw_options_menu(in_game: bool = false) -> void:
 	text_at("CUSTOMIZE YOUR KEYBOARD IN KEYBOARD CONTROLS", left+44, 784, 16, Color(0.88, 0.95, 1.0))
 	text_at("RESIZE THE WINDOW WITH ITS EDGES OR CORNERS", left+73, 813, 15, Color(0.76, 0.89, 1.0))
 	if DEBUG_SELECT.enabled(): text_at("F2 DEBUG  F3 FPS  O GOD MODE", left+157, 836, 15, Color(0.76, 0.88, 1.0))
+
+
+# Public guide: only routine gameplay items. Story discoveries are never listed.
+const ITEM_GUIDE_ROWS := [
+	["SCRAP", "Collect and spend at shops before or after battles."],
+	["EXTRA SPEED", "Adds one speed level, up to level 4."],
+	["EXTRA BULLET", "Adds one simultaneous projectile slot, up to level 8."],
+	["SINGLE / DOUBLE / TRIPLE SHOT", "Stronger pickups equip; matching Double/Triple boost fire rate."],
+	["REDUNDANT WEAPON PICKUPS", "Weaker pickups or a duplicate Single convert to +25 Scrap."],
+	["SCORE MULTIPLIER", "x2, x4 or x6 for 10-15s; active bonuses add together."],
+	["COLORED LIFE ORBS", "Collect all four different colors to earn an extra life."],
+	["MAXED UPGRADES", "A capped speed, capacity or fire-rate pickup awards 10,000 score."]
+]
+
+func draw_item_guide() -> void:
+	draw_menu_background()
+	var left := (W-592.0)*0.5
+	draw_rect(Rect2(left, 54, 592, 852), Color(0.04, 0.09, 0.18, 0.98))
+	draw_rect(Rect2(left, 54, 592, 5), Color(0.29, 0.86, 1.0))
+	text_at("ITEM GUIDE", left+180, 107, 34, Color(0.91, 0.97, 1.0))
+	for i in range(ITEM_GUIDE_ROWS.size()):
+		var item: Array = ITEM_GUIDE_ROWS[i]
+		var y := 137.0 + float(i)*85.0
+		draw_rect(Rect2(left+24, y, 544, 77), Color(0.075, 0.16, 0.27))
+		text_at(item[0], left+39, y+25, 19, Color(0.60, 0.91, 1.0))
+		text_at(item[1], left+39, y+52, 16, Color(0.90, 0.95, 1.0))
+	text_at("ESC / ENTER - BACK TO OPTIONS", left+145, 861, 17, Color(0.74, 0.91, 1.0))
 
 
 func draw_high_scores_screen() -> void:
@@ -3079,6 +3076,7 @@ func complete_survival() -> void:
 	brimstone_trial_stage = 0
 	brimstone_trial_pending = false
 	survival_complete = true
+	play_arcade_sfx("level_clear")
 	survival_spawn_queue.clear()
 	survival_pending_wave.clear()
 	survival_pending_spec.clear()
@@ -3543,6 +3541,7 @@ func draw_campaign_background() -> void:
 		draw_croatian_atmosphere()
 
 func _process(delta: float) -> void:
+	if state != "shop": shop_notice = ""
 	update_window_tracking(delta)
 	sync_playfield_width()
 	if state == "cinematic_intro":
@@ -3559,7 +3558,7 @@ func _process(delta: float) -> void:
 	if not ship_status_gameplay_active() or game_paused or debug_level_menu or debug_weapon_menu:
 		ship_status_open = false
 	update_retro_music()
-	if state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+	if state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings", "menu_item_guide"]:
 		menu_anim_time += delta
 		queue_redraw()
 		return
@@ -3848,7 +3847,7 @@ func fire_weapon_pattern() -> bool:
 		plasma_shot_sequence += 1
 		player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2(0.0, -BULLET_SPEED * 4.95), "plasma": true, "plasma_id": plasma_shot_sequence, "pierces": 0,
 			"damage": 21.6, "boss_damage": 21.6, "armor_damage": 3})
-		play_arcade_sfx("shoot")
+		play_arcade_sfx("plasma_shoot")
 		return true
 	# Arc Lightning replaces Single/Double/Triple while equipped.
 	if arc_lightning_owned:
@@ -3857,7 +3856,7 @@ func fire_weapon_pattern() -> bool:
 			player_bullets.append({"pos": Vector2(player_x, PLAYER_Y - 34.0), "velocity": Vector2.ZERO, "arc": true,"arc_pulse":true,"age":0.0,"seed":float(arc_pulse_serial)*137.73,
 				"damage": 8.0, "boss_damage": 8.0, "armor_damage": 2})
 			arc_lightning_cooldown = ARC_LIGHTNING_COOLDOWN * maxf(0.12,0.34-rate_level*0.05)/0.34
-			play_arcade_sfx("shoot")
+			play_arcade_sfx("arc_shoot")
 			return true
 		return false
 	if damage_level >= 6:
@@ -3982,6 +3981,22 @@ func fire_advanced_enemy_pattern(origin: Vector2, kind: int) -> void:
 
 
 func update_boss(delta: float) -> void:
+	if not boss_active: return
+	# Count actual launches across all regional controllers. A postponed pattern
+	# at the projectile cap must not sound like a volley or another warning.
+	var before := radial_bullets.size() + enemy_bullets.size()
+	var warning := maxf(boss_warning_time, maxf(spin_countdown, drowned_wave_warning))
+	advance_boss(delta)
+	if warning <= 0.0 and maxf(boss_warning_time, maxf(spin_countdown, drowned_wave_warning)) > 0.0:
+		play_arcade_sfx("boss_warning")
+	var count := radial_bullets.size() + enemy_bullets.size() - before
+	if count > 0:
+		if level in [CROATIA_FINAL_LEVEL, BOSNIA_FINAL_LEVEL] and count > 5:
+			play_arcade_sfx("boss_wave")
+		else:
+			play_arcade_sfx("boss_barrage" if count >= 5 else "boss_salvo")
+
+func advance_boss(delta: float) -> void:
 	if in_serbia():
 		if boss_active: SR_COMBAT.update_boss(self,delta)
 		return
@@ -4187,7 +4202,6 @@ func award_enemy_kill(index: int) -> void:
 	if index < 0 or index >= enemies.size():
 		return
 	COMBAT_PROGRESS.credit(self,enemies[index])
-	play_arcade_sfx("destroy")
 	var enemy_pos: Vector2 = enemies[index]["pos"]
 	var defeated_kind: int = int(enemies[index]["kind"])
 	spawn_enemy_destruction(enemies[index])
@@ -4213,6 +4227,8 @@ func spawn_enemy_destruction(enemy: Dictionary, boss_enemy: bool = false) -> voi
 	# One entry point for deaths; no gameplay RNG and no live enemy retained.
 	var pos: Vector2 = enemy["pos"]
 	var kind := int(enemy.get("kind", 0))
+	if not boss_enemy:
+		play_arcade_sfx("armor_destroy" if has_reactive_armor(enemy) or kind == 14 else "destroy")
 	if not boss_enemy and has_reactive_armor(enemy):
 		# Armor damage already detached the lost plates and spawned impact sparks.
 		# Reuse its final burst/shards instead of adding a second explosion.
@@ -4529,7 +4545,9 @@ func _notification(what: int) -> void:
 		save_video_settings()
 
 func activate_brimstone() -> bool:
-	return COMBAT_PROGRESS.activate(self)
+	if not COMBAT_PROGRESS.activate(self): return false
+	play_arcade_sfx("brimstone_ignite")
+	return true
 
 func update_brimstone_skill(delta: float) -> void:
 	COMBAT_PROGRESS.update(self,delta)
@@ -4548,6 +4566,7 @@ func process_brimstone_blasts() -> void:
 	for event in range(mini(BRIMSTONE_BLASTS_PER_FRAME, brimstone_blast_queue.size())):
 		var blast: Dictionary = brimstone_blast_queue.pop_front()
 		var pos: Vector2 = blast["pos"]
+		play_arcade_sfx("blast")
 		brimstone_impacts.append({"pos": pos, "time": 0.30})
 		while brimstone_impacts.size() > 16:
 			brimstone_impacts.pop_front()
@@ -4608,9 +4627,11 @@ func apply_boss_weapon_damage(bullet: Dictionary) -> void:
 		# Shield HP is 70% of the boss's max HP. Each hit removes
 		# weapon damage from the shield, not an entire ring.
 		boss_shield_hp = maxf(0.0, boss_shield_hp - (float(bullet["boss_damage"]) * (BRIMSTONE_MULTIPLIER if bullet.get("brimstone", false) else 1.0)))
+		play_arcade_sfx("shield_hit" if boss_shield_hp > 0.0 else "shield_break")
 		var total_layers := 2
 		boss_shields = ceili(float(total_layers) * boss_shield_hp / boss_shield_max_hp) if boss_shield_hp > 0.0 else 0
 	else:
+		play_arcade_sfx("hit")
 		boss["hp"] = maxf(0.0, float(boss["hp"]) - (float(bullet["boss_damage"]) * (BRIMSTONE_MULTIPLIER if bullet.get("brimstone", false) else 1.0)))
 	if in_serbia(): SR_COMBAT.boss_armor_damage(self,previous_hp)
 	if boss_shields == 0 and float(boss["hp"]) <= 0.0:
@@ -4666,7 +4687,7 @@ func resolve_arc_pulse(bullet: Dictionary) -> void:
 	if first >= 0: arc_chain_impact(first,enhanced,muzzle,pulse_seed)
 	else:
 		arc_lightning_effects.append({"from":muzzle,"to":muzzle-Vector2(0,ARC_FORWARD_RANGE),"time":ARC_PULSE_SECONDS,"duration":ARC_PULSE_SECONDS,"seed":pulse_seed,"brimstone":enhanced,"empty":true})
-	play_arcade_sfx("hit" if first >= 0 else "shoot")
+	if first >= 0: play_arcade_sfx("hit")
 
 func arc_chain_impact(first_index: int, enhanced: bool = false, muzzle: Vector2 = Vector2.INF, pulse_seed: float = 0.0) -> void:
 	# Instant first hit (8), up to two jumps (6, 4.5); each link <=130px.
@@ -4741,8 +4762,8 @@ func update_bullets(delta: float) -> void:
 					target_index = j
 		var hit := boss_hit or target_index >= 0
 		if hit:
-			# Shield has its own electric crackle; normal impacts stay quieter.
-			play_arcade_sfx("shield_hit" if boss_hit and boss_shield_hp > 0.0 else "hit")
+			# Boss feedback also covers instantaneous Arc hits in apply_boss_weapon_damage.
+			if not boss_hit: play_arcade_sfx("hit")
 			var impact := previous.lerp(shot, first_hit)
 			explosions.append({"pos": impact, "time": 0.16})
 			if bullet.get("plasma",false):
@@ -4803,7 +4824,10 @@ func take_damage() -> void:
 	if level == BRIMSTONE.LEVEL and (survival_complete or brimstone_trial_stage == 1 or brimstone_trial_stage >= 3 or (brimstone_trial_stage == 2 and brimstone_trial_remaining == 0)):
 		return
 	if lives <= 0: return
-	if god_mode or invulnerable > 0.0 or ability_time > 0.0:
+	if ability_time > 0.0:
+		play_arcade_sfx("player_block")
+		return
+	if god_mode or invulnerable > 0.0:
 		return
 	lives -= 1
 	# Each actual life loss removes one level from all three ship upgrades.
@@ -4952,13 +4976,44 @@ func show_weapon_pickup_name(weapon_name: String, pickup_color: Color) -> void:
 		bonus_popups.pop_front()
 
 
+func collect_standard_weapon_pickup(grade: int) -> void:
+	if grade < 0 or grade > 2: return
+	var current := COMBAT_PROGRESS.equipped_grade(self)
+	if grade < current or (grade == 0 and current == 0):
+		# Reward useful collection without destroying an investment or blocking a stronger build.
+		scrap += REDUNDANT_WEAPON_SCRAP
+		show_weapon_pickup_name("+%d SCRAP" % REDUNDANT_WEAPON_SCRAP, Color(1.0,0.85,0.35))
+		return
+	if grade == current:
+		if rate_level >= 4:
+			award_max_upgrade_score_bonus()
+		else:
+			rate_level += 1
+			show_weapon_pickup_name("FIRE RATE LV.%d" % rate_level, Color(1.0,0.68,0.32))
+		return
+	damage_level = grade*3
+	nm_weapon = 0
+	arc_lightning_owned = false
+	plasma_cannon_active = false
+	arc_lightning_cooldown = 0.0
+	arc_lightning_effects.clear()
+	single_shot_kills_since_drop = 0
+	show_weapon_pickup_name("DOUBLE SHOT" if grade == 1 else "TRIPLE SHOT", Color(0.45,0.83,1.0) if grade == 1 else Color(0.85,0.62,1.0))
+	explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
+
+
 func update_pickups(delta: float) -> void:
+	var collected_scrap := false
 	for i in range(drops.size() - 1, -1, -1):
 		var pos: Vector2 = drops[i]["pos"]
 		pos.y += float(drops[i].get("fall_speed", 115.0)) * delta
 		drops[i]["pos"] = pos
 		if pos.distance_to(Vector2(player_x, PLAYER_Y)) < 34.0:
-			play_arcade_sfx("pickup")
+			if drops[i].get("kind", "scrap") == "scrap":
+				if not collected_scrap: play_arcade_sfx("scrap")
+				collected_scrap = true
+			else:
+				play_arcade_sfx("pickup")
 			if drops[i].get("kind", "scrap") == "extra_speed":
 				if speed_level >= SPEED_UPGRADE_COSTS.size():
 					award_max_upgrade_score_bonus()
@@ -4971,40 +5026,8 @@ func update_pickups(delta: float) -> void:
 					show_weapon_pickup_name("EXTRA BULLET LV.%d" % extra_bullet_level, Color(1.0, 0.72, 0.32))
 				else:
 					award_max_upgrade_score_bonus()
-			elif drops[i].get("kind", "scrap") == "single_shot":
-				nm_weapon = 0
-				damage_level = 0
-				show_weapon_pickup_name("SINGLE SHOT", Color(0.69, 0.94, 1.0))
-				arc_lightning_owned = false
-				plasma_cannon_active = false
-				arc_lightning_effects.clear()
-				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
-			elif drops[i].get("kind", "scrap") == "double_shot":
-				nm_weapon = 0
-				# The last pickup is the active weapon, even when switching tiers.
-				if rate_level >= 4:
-					award_max_upgrade_score_bonus()
-				elif damage_level >= 3 and damage_level < 6:
-					rate_level += 1
-				damage_level = 3
-				show_weapon_pickup_name("DOUBLE SHOT", Color(0.45, 0.83, 1.0))
-				arc_lightning_owned = false
-				plasma_cannon_active = false
-				arc_lightning_effects.clear()
-				single_shot_kills_since_drop = 0
-				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
-			elif drops[i].get("kind", "scrap") == "triple_shot":
-				nm_weapon = 0
-				if rate_level >= 4:
-					award_max_upgrade_score_bonus()
-				elif damage_level >= 6:
-					rate_level += 1
-				damage_level = 6
-				show_weapon_pickup_name("TRIPLE SHOT", Color(0.85, 0.62, 1.0))
-				arc_lightning_owned = false
-				plasma_cannon_active = false
-				arc_lightning_effects.clear()
-				explosions.append({"pos": Vector2(player_x, PLAYER_Y), "time": 0.32})
+			elif drops[i].get("kind", "scrap") in ["single_shot","double_shot","triple_shot"]:
+				collect_standard_weapon_pickup(["single_shot","double_shot","triple_shot"].find(drops[i]["kind"]))
 			elif drops[i].get("kind", "scrap") == "life_orb":
 				collect_life_orb(int(drops[i]["orb_index"]))
 			elif drops[i].get("kind", "scrap") == "white_orb":
@@ -5079,6 +5102,7 @@ func complete_level() -> void:
 		complete_survival()
 		return # There is deliberately no Level 52 transition.
 	if level <= 50 and level%5 == 0 and not CITY_PROGRESS.complete_city(self): return
+	play_arcade_sfx("level_clear")
 	# After each guardian, visibly fly away before showing the next screen.
 	# Ordinary mission timing is unchanged.
 	if level == CROATIA_FINAL_LEVEL or level == BOSNIA_FINAL_LEVEL:
@@ -5140,6 +5164,7 @@ func finish_run(won: bool) -> void:
 	if not won and (in_macedonia() or in_serbia()) and lives <= 0: save_campaign_checkpoint("playing")
 	if not debug_run and level < BRIMSTONE.LEVEL:
 		erase_campaign_save()
+	play_arcade_sfx("victory" if won else "game_over")
 	state = "victory" if won else "gameover"
 	victory_show_scores = false
 	new_personal_record = score > 0 and (high_scores.is_empty() or score > int(high_scores[0]["score"]))
@@ -5264,6 +5289,8 @@ const TRIPLE_SHOT_PRICE := 1580
 # Total for MAX speed: 1730; total for MAX fire rate: 2150.
 const SPEED_UPGRADE_COSTS := [100, 260, 520, 850]
 const FIRE_UPGRADE_COSTS := [125, 325, 650, 1050]
+const CAPACITY_UPGRADE_COSTS := [100, 180, 260, 380, 520, 700, 900, 1150]
+const REDUNDANT_WEAPON_SCRAP := 25
 
 func upgrade_cost(kind: int) -> int:
 	match kind:
@@ -5274,16 +5301,48 @@ func upgrade_cost(kind: int) -> int:
 		5: return 900 if ability_level == 1 else 1800
 		6: return ARC_LIGHTNING_PRICE
 		7: return PLASMA_CANNON_PRICE
+		8: return CAPACITY_UPGRADE_COSTS[mini(extra_bullet_level, CAPACITY_UPGRADE_COSTS.size()-1)]
 	return 99999
 
+
+func shop_item_name(kind: int) -> String:
+	return ["", "Extra Speed", "Rate of Fire", "Double Shot", "Triple Shot", "Shield", "Arc Lightning", "Plasma Cannon", "Extra Bullet"][kind] if kind >= 1 and kind <= 8 else "Unknown item"
+
+
+func upgrade_status(kind: int) -> String:
+	# Single source of truth for shop display and charging.
+	if kind < 1 or kind > 8: return "UNAVAILABLE"
+	if kind in [6,7] and level < BOSNIA_START_LEVEL: return "UNAVAILABLE"
+	var grade := COMBAT_PROGRESS.equipped_grade(self)
+	if (kind == 1 and speed_level >= 4) or (kind == 2 and rate_level >= 4) or (kind == 5 and ability_level >= 3) or (kind == 8 and extra_bullet_level >= EXTRA_BULLET_MAX_LEVEL):
+		return "MAX"
+	if kind in [3,4]:
+		var target_grade := kind-2
+		if grade == target_grade: return "EQUIPPED"
+		if grade > target_grade: return "STRONGER EQUIPPED"
+	if (kind == 6 and grade == 3) or (kind == 7 and grade == 4):
+		return "EQUIPPED"
+	# Regional story primaries can still be selected normally via 8/9/0 in flight.
+	# Never charge Scrap to replace their hidden, already-equipped fallback.
+	if grade >= 5 and (kind == 6 and arc_lightning_owned or kind == 7 and plasma_cannon_active):
+		return "ALREADY BACKUP"
+	return "NEED SCRAP" if scrap < upgrade_cost(kind) else "READY"
+
+
 func buy_upgrade(kind: int) -> void:
-	if is_survival_retry_shop() and kind == 3 and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
-		return # Preparation must not replace an already stronger current weapon.
-	var capped := (kind == 1 and speed_level >= 4) or (kind == 2 and rate_level >= 4) or (kind == 3 and damage_level >= 3) or (kind == 4 and damage_level >= 6) or (kind == 5 and ability_level >= 3) or (kind == 6 and arc_lightning_owned) or (kind == 7 and plasma_cannon_active)
-	if (kind >= 6 and level <= CROATIA_FINAL_LEVEL) or capped or scrap < upgrade_cost(kind):
+	var status := upgrade_status(kind)
+	shop_notice_success = false
+	if status != "READY":
+		shop_notice = "%s: need %d more Scrap" % [shop_item_name(kind), upgrade_cost(kind)-scrap] if status == "NEED SCRAP" else "%s: %s" % [shop_item_name(kind), status]
+		play_arcade_sfx("denied")
 		return
-	scrap -= upgrade_cost(kind)
-	if kind in [3,4,6,7]: nm_weapon = 0
+	var cost := upgrade_cost(kind)
+	scrap -= cost
+	play_arcade_sfx("purchase" if kind in [3,4,6,7] else "upgrade")
+	if kind in [3,4,6,7]:
+		nm_weapon = 0
+		arc_lightning_cooldown = 0.0
+		arc_lightning_effects.clear()
 	match kind:
 		1: speed_level += 1
 		2: rate_level += 1
@@ -5302,8 +5361,31 @@ func buy_upgrade(kind: int) -> void:
 		7:
 			plasma_cannon_active = true
 			arc_lightning_owned = false
+		8: extra_bullet_level += 1
+	shop_notice = "%s %s (-%d Scrap)" % [shop_item_name(kind), "equipped" if kind in [3,4,6,7] else "upgraded", cost]
+	shop_notice_success = true
 	if state == "shop":
 		save_campaign_checkpoint("survival_retry_shop" if is_survival_retry_shop() else ("pre_boss_shop" if pre_boss_shop else "shop"))
+
+
+func shop_offer_detail(kind: int) -> String:
+	match kind:
+		1:
+			var now := int(BASE_SPEED+speed_level*SPEED_STEP)
+			var next := int(BASE_SPEED+mini(speed_level+1,4)*SPEED_STEP)
+			return "Lv.%d/4  |  %d -> %d px/s" % [speed_level,now,next]
+		2:
+			return "Lv.%d/4  |  %.2f -> %.2f volleys/s max" % [rate_level,shots_per_second(),shots_per_second(mini(rate_level+1,4))]
+		3: return "Two forward shots | 4 damage each"
+		4: return "Three spread shots | 7 damage each"
+		5:
+			return "Lv.%d/3  |  %ds -> %ds active; %ds recharge" % [ability_level,ability_level*2,mini(ability_level+1,3)*2,int(ABILITY_COOLDOWN)]
+		6: return "Chains across up to 3 targets | replaces primary"
+		7: return "Fast piercing bolt, 21.6 base damage | replaces primary"
+		8:
+			return "Lv.%d/%d  |  %d -> %d active projectiles" % [extra_bullet_level,EXTRA_BULLET_MAX_LEVEL,5+extra_bullet_level,5+mini(extra_bullet_level+1,EXTRA_BULLET_MAX_LEVEL)]
+	return ""
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo and (event.keycode == KEY_F or event.physical_keycode == KEY_F):
@@ -5323,9 +5405,45 @@ func _input(event: InputEvent) -> void:
 		get_debug_selector().handle_key(event)
 		get_viewport().set_input_as_handled()
 
+func menu_sound_state() -> Array:
+	# Only snapshot the active menu. Movement and firing do not allocate snapshots.
+	if game_paused:
+		match pause_screen:
+			"menu": return [pause_menu_selection]
+			"confirm": return [pause_confirm_yes]
+	if state == "menu_options" or (game_paused and pause_screen == "options"):
+		return [options_menu_selection, music_enabled, music_volume, sfx_volume, show_performance_stats, video_pending_mode, video_pending_size]
+	if state == "menu_bindings" or (game_paused and pause_screen == "bindings"):
+		return [binding_selection, binding_capture, binding_notice]
+	match state:
+		"main_menu": return [main_menu_selection]
+		"city_select": return [selected_city]
+		"nm_map": return [nm_selected]
+		"sr_map": return [sr_selected]
+	return []
+
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
+	if not event is InputEventKey or not event.pressed or event.echo: return
+	var previous := state
+	var paused := game_paused
+	var screen := pause_screen
+	var track := paused or state.begins_with("menu_") or state in ["main_menu","city_select","nm_map","sr_map","shop","mission_briefing"]
+	var before: Array
+	if track: before = menu_sound_state()
+	handle_game_key(event)
+	if debug_level_menu or debug_weapon_menu or event.alt_pressed: return
+	if paused != game_paused:
+		play_arcade_sfx("menu_accept" if game_paused else "menu_back")
+	elif track and state not in ["victory", "gameover"]:
+		if previous != state or (paused and screen != pause_screen):
+			var back: bool = event.keycode in [KEY_ESCAPE, KEY_M] or state == "main_menu" or previous == "menu_item_guide" or (paused and screen == "item_guide") or (paused and pause_screen == "menu")
+			play_arcade_sfx("menu_back" if back else "menu_accept")
+		elif before != menu_sound_state():
+			if event.keycode == KEY_ESCAPE: play_arcade_sfx("menu_back")
+			elif event.keycode in [KEY_ENTER, KEY_KP_ENTER]: play_arcade_sfx("menu_accept")
+			else: play_arcade_sfx("menu_move")
+
+func handle_game_key(event: InputEventKey) -> void:
 	if event.keycode in [KEY_ENTER,KEY_KP_ENTER] and event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:
 		toggle_preferred_fullscreen()
 		get_viewport().set_input_as_handled()
@@ -5348,6 +5466,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_F2 and not state in ["montenegro_travel","podgorica_intro","nm_travel","city_flight","menu_bindings"]:
 		if state.begins_with("nm_") and game_paused: return
 		get_debug_selector().open()
+		return
+	if state == "menu_item_guide" or (game_paused and pause_screen == "item_guide"):
+		if event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER]:
+			if game_paused:
+				pause_screen = "options"
+			else:
+				state = "menu_options"
+		queue_redraw()
 		return
 	if FINALE.input(self,event) or ORB_PROGRESS.input(self,event) or SR_FLOW.input(self,event) or MAC_FLOW.input(self,event): return
 	if state == "montenegro_travel":
@@ -5495,7 +5621,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		queue_redraw()
 		return
 	# F4 weapon selection is independent of F2 level select.
-	if event.keycode == KEY_F4 and not state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings"]:
+	if event.keycode == KEY_F4 and not state in ["main_menu", "menu_confirm_new", "menu_options", "menu_highscores", "menu_bindings", "menu_item_guide"]:
 		debug_weapon_menu = not debug_weapon_menu
 		if debug_weapon_menu:
 			ship_status_open = false
@@ -5565,9 +5691,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				else:
 					state = "main_menu"
 			KEY_UP:
-				options_menu_selection = posmod(options_menu_selection - 1, 10)
+				options_menu_selection = posmod(options_menu_selection - 1, 11)
 			KEY_DOWN:
-				options_menu_selection = posmod(options_menu_selection + 1, 10)
+				options_menu_selection = posmod(options_menu_selection + 1, 11)
 			KEY_LEFT:
 				if options_menu_selection in [5,6]:
 					update_video_option(-1)
@@ -5618,6 +5744,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						binding_selection = 0
 						binding_notice = ""
 					9:
+						if game_paused:
+							pause_screen = "item_guide"
+						else:
+							state = "menu_item_guide"
+					10:
 						if game_paused:
 							pause_screen = "menu"
 						else:
@@ -5685,6 +5816,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_5: buy_upgrade(5)
 			KEY_6: buy_upgrade(6)
 			KEY_7: buy_upgrade(7)
+			KEY_8: buy_upgrade(8)
 
 			KEY_ENTER, KEY_KP_ENTER:
 				if in_macedonia() and nm_shop_mode != "":
@@ -5712,6 +5844,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		elif (event.physical_keycode == bindings[3] or event.keycode == bindings[3]) and ability_time <= 0.0 and ability_cooldown <= 0.0:
 			ability_time = float(ability_level * 2)
+			if ability_time > 0.0: play_arcade_sfx("shield_on")
 			ability_cooldown = 0.0
 	elif state == "gameover" or state == "victory":
 		if awaiting_score_name:
@@ -5796,8 +5929,48 @@ func equipped_weapon_name() -> String:
 		return "DOUBLE"
 	return "SINGLE"
 
-func shots_per_second() -> float:
-	return (0.8 if plasma_cannon_active and nm_weapon == 0 else 1.0) / maxf(0.12, 0.34 - float(rate_level) * 0.05)
+func shots_per_second(at_level: int = -1) -> float:
+	var current_rate := rate_level if at_level < 0 else clampi(at_level,0,4)
+	var interval := maxf(0.12,0.34-float(current_rate)*0.05)
+	if nm_weapon == 0 and arc_lightning_owned and not plasma_cannon_active:
+		interval *= ARC_LIGHTNING_COOLDOWN/0.34
+	elif nm_weapon == 0 and plasma_cannon_active:
+		interval /= 0.8
+	return 1.0/interval
+
+func draw_upgrade_shop() -> void:
+	draw_set_transform(Vector2((W-BASE_W)*0.5,0))
+	draw_rect(Rect2(42, 164, 636, 670), Color(0.045,0.10,0.19,0.98))
+	draw_rect(Rect2(42, 164, 636, 4), Color(0.29,0.86,1.0))
+	var title := "%s - LEVEL %d SHOP" % [city_name(),level] if nm_shop_mode == "level" else ("LEVEL 51 - RETRY SHOP" if is_survival_retry_shop() else ("PRE-BOSS SHOP - %s" % city_name() if pre_boss_shop else "%s LIBERATED!" % city_name()))
+	text_at(title, 68, 205, 25, Color(0.88,0.96,1.0))
+	text_at("SCRAP: %d" % scrap, 68, 242, 25, Color(0.95,0.85,0.30))
+	text_at("CURRENT: %s" % equipped_weapon_name(), 68, 266, 16, Color(0.63,0.91,1.0))
+	var offers := [1,2,3,4,5]
+	if level >= BOSNIA_START_LEVEL: offers.append_array([6,7])
+	offers.append(8)
+	for i in range(offers.size()):
+		var kind: int = offers[i]
+		var y := 282.0+float(i)*53.0
+		var status := upgrade_status(kind)
+		var allowed := status == "READY"
+		draw_rect(Rect2(61,y,598,49), Color(0.085,0.18,0.29) if allowed else Color(0.065,0.13,0.23))
+		var tint := Color(0.65,0.91,1.0) if allowed else Color(0.63,0.72,0.81)
+		text_at("%d   %s" % [kind,shop_item_name(kind)], 73,y+20,19,tint)
+		text_at(shop_offer_detail(kind), 73,y+40,15,Color(0.82,0.89,0.95))
+		var cost_label := "%d Scrap" % upgrade_cost(kind) if status in ["READY","NEED SCRAP"] else status
+		if status == "NEED SCRAP": cost_label += "  (short %d)" % (upgrade_cost(kind)-scrap)
+		var cost_width := font.get_string_size(cost_label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+		text_at(cost_label,645-cost_width,y+20,16,Color(0.64,1.0,0.76) if allowed else (Color(1.0,0.68,0.43) if status == "NEED SCRAP" else Color(0.62,0.79,0.89)))
+	var footer_y := 282.0+float(offers.size())*53.0+11.0
+	if not shop_notice.is_empty():
+		text_at(shop_notice, 68,footer_y+16,17,Color(0.63,1.0,0.72) if shop_notice_success else Color(1.0,0.69,0.45))
+	else:
+		text_at("PRESS ITEM NUMBER TO BUY  |  Life loss can reduce upgrades.",68,footer_y+16,16,Color(0.79,0.90,1.0))
+	text_at("ENTER - BEGIN LEVEL %d" % level if nm_shop_mode == "level" else ("ENTER - RETRY LEVEL 51" if is_survival_retry_shop() else ("ENTER - FACE THE GUARDIAN" if pre_boss_shop else ("ENTER - VIEW RESULTS" if level >= MAX_LEVEL else "ENTER - NEXT MISSION"))), 68,footer_y+51,20,Color(0.4,0.9,1.0))
+	text_at("M / ESC - MAIN MENU (SAVED)", 68,footer_y+76,15,Color(0.74,0.95,0.79))
+	draw_set_transform(Vector2.ZERO)
+
 
 func draw_final_orb_speech() -> void:
 	# A readable two-part conversation anchored above the moving player ship.
@@ -6023,6 +6196,8 @@ func draw_game_pause_overlay() -> void:
 			draw_options_menu(true)
 		elif pause_screen == "bindings":
 			draw_bindings_menu()
+		elif pause_screen == "item_guide":
+			draw_item_guide()
 		elif pause_screen == "confirm":
 			draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 			draw_rect(Rect2(65, 319, 590, 308), Color(0.06, 0.11, 0.23, 0.99))
@@ -6083,6 +6258,9 @@ func _draw() -> void:
 		return
 	if state == "menu_bindings":
 		draw_bindings_menu()
+		return
+	if state == "menu_item_guide":
+		draw_item_guide()
 		return
 	if state == "menu_highscores":
 		draw_high_scores_screen()
@@ -6337,42 +6515,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 		draw_final_orb_speech()
 	if state == "shop":
-		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
-		draw_rect(Rect2(52, 165, 616, 620), Color(0.07, 0.12, 0.23, 0.96))
-		text_at("%s - LEVEL %d SHOP" % [city_name(),level] if nm_shop_mode == "level" else ("LEVEL 51 - RETRY SHOP" if is_survival_retry_shop() else ("PRE-BOSS SHOP - %s" % city_name() if pre_boss_shop else "%s LIBERATED!" % city_name())), 80 if nm_shop_mode == "level" else 136, 250, 27)
-		text_at("SCRAP: %d" % scrap, 250, 296, 26, Color(0.95, 0.85, 0.3))
-		if speed_level >= 4:
-			text_at("1 - Extra Speed: MAX", 105, 353, 22)
-		else:
-			text_at("1 - Extra Speed Lv.%d/4  (%d)" % [speed_level, upgrade_cost(1)], 105, 353, 22)
-		if rate_level >= 4:
-			text_at("2 - Rate of Fire: MAX", 105, 407, 22)
-		else:
-			text_at("2 - Rate of Fire Lv.%d/4 (%d)" % [rate_level, upgrade_cost(2)], 105, 407, 22)
-		if is_survival_retry_shop() and (arc_lightning_owned or plasma_cannon_active or nm_weapon > 0):
-			text_at("3 - Double Shot: STRONGER EQUIPPED", 105, 461, 19, Color(0.25, 0.66, 1.0))
-		elif damage_level >= 3:
-			text_at("3 - Double Shot: OWNED", 105, 461, 22, Color(0.25, 0.66, 1.0))
-		else:
-			text_at("3 - Double Shot (%d Scrap)" % upgrade_cost(3), 105, 461, 22, Color(0.25, 0.66, 1.0))
-		if damage_level >= 6:
-			text_at("4 - Triple Shot: OWNED", 105, 515, 22, Color(0.78, 0.55, 1.0))
-		else:
-			text_at("4 - Triple Shot (%d Scrap)" % upgrade_cost(4), 105, 515, 22, Color(0.78, 0.55, 1.0))
-		if ability_level >= 3:
-			text_at("5 - Shield Upgrade: MAX", 105, 569, 22)
-		else:
-			text_at("5 - Shield Upgrade Lv.%d/3 (%d)" % [ability_level, upgrade_cost(5)], 105, 569, 22)
-		if level >= BOSNIA_START_LEVEL:
-			text_at("6 - ARC LIGHTNING: OWNED" if arc_lightning_owned else "6 - ARC LIGHTNING (3200 Scrap)", 105, 601, 19, Color(0.53,0.84,1.0))
-			text_at("7 - PLASMA CANNON: OWNED" if plasma_cannon_active else "7 - PLASMA CANNON (2500 Scrap)", 105, 628, 19, Color(0.48,1.0,0.69))
-		# In-shop ship stats are live and update immediately after a purchase.
-		text_at("SHIP SPEED  %d px/s  Lv.%d/4" % [int(BASE_SPEED + speed_level * SPEED_STEP), speed_level], 105, 662, 16, Color(0.55, 0.83, 1.0))
-		text_at("FIRE RATE  %.2f shots/s  Lv.%d/4" % [shots_per_second(), rate_level], 105, 682, 16, Color(1.0, 0.65, 0.5))
-		text_at("%s  |  SHIELD Lv.%d/3" % [equipped_weapon_name(), ability_level], 105, 703, 16, Color(0.6, 0.96, 0.76))
-		text_at("ENTER - BEGIN LEVEL %d" % level if nm_shop_mode == "level" else ("ENTER - RETRY LEVEL 51" if is_survival_retry_shop() else ("ENTER - FACE THE GUARDIAN" if pre_boss_shop else ("ENTER - View results" if level >= MAX_LEVEL else "ENTER - Next mission"))), 137, 743, 18, Color(0.4, 0.9, 1.0))
-		text_at("M / ESC - MAIN MENU (SAVED)", 163, 766, 15, Color(0.74, 0.95, 0.79))
-		draw_set_transform(Vector2.ZERO)
+		draw_upgrade_shop()
 	elif state == "gameover" or state == "victory":
 		draw_set_transform(Vector2((W-BASE_W)*0.5,0))
 		if state == "victory" and not awaiting_score_name and not victory_show_scores:

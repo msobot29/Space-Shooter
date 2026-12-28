@@ -89,6 +89,7 @@ static func transition(g, phase: String) -> void:
 		g.finale.cooldown = 0.0
 		g.finale.ship_y = g.H*.68
 	if phase == "impact":
+		g.play_arcade_sfx("boss")
 		g.finale.ship_destroyed = true
 		g.finale.leviathan_destroyed = true
 	if phase == "ending": complete(g)
@@ -155,7 +156,9 @@ static func attacks(g, delta: float) -> void:
 	if g.finale.warning > 0:
 		g.finale.warning = maxf(0,float(g.finale.warning)-delta)
 		if g.finale.warning == 0:
+			var before: int = g.radial_bullets.size()
 			for pos in g.finale.salvo: vertical_shot(g,pos,245 if g.finale.phase == "siege" else 275,Color(.25,.85,.92))
+			if g.radial_bullets.size() > before: g.play_arcade_sfx("leviathan_salvo")
 			g.finale.salvo = []
 	else:
 		g.finale.attack_clock -= delta
@@ -170,6 +173,7 @@ static func attacks(g, delta: float) -> void:
 				for lane in range(7):
 					if lane == gap or lane == gap-1: continue
 					shots.append(Vector2(g.W*(.08+lane*.14),g.H*.45))
+			if not shots.is_empty(): g.play_arcade_sfx("boss_warning")
 			g.finale.salvo = shots
 			g.finale.warning = 1.15
 			g.finale.attack_clock = 2.1
@@ -181,7 +185,7 @@ static func fire(g) -> bool:
 	g.finale.beam_time = BEAM_DURATION
 	g.finale.beam_connected = true
 	g.finale.beam_id += 1
-	g.play_arcade_sfx("storm_charge")
+	g.play_arcade_sfx("final_beam")
 	return true
 
 static func update_beam(g, delta: float) -> void:
@@ -195,6 +199,8 @@ static func update_beam(g, delta: float) -> void:
 	if g.finale.beam_time > 0 or g.finale.last_hit_id == g.finale.beam_id: return
 	g.finale.last_hit_id = g.finale.beam_id
 	if not g.finale.beam_connected: return
+	if g.finale.shield > 0.0:
+		g.play_arcade_sfx("shield_break" if g.finale.shield <= BEAM_DAMAGE else "shield_hit")
 	g.finale.shield = maxf(0,float(g.finale.shield)-BEAM_DAMAGE)
 	g.finale.health = maxf(0,float(g.finale.health)-BEAM_DAMAGE)
 	g.finale.beam_hits += 1
@@ -214,6 +220,7 @@ static func complete(g) -> void:
 	if not active(g) or g.finale.completion_credited: return
 	if not g.finale.ship_destroyed or not g.finale.leviathan_destroyed: return
 	g.finale.completion_credited = true
+	g.play_arcade_sfx("victory")
 	g.final_campaign_completed = true
 	g.score += 2500
 	g.save_campaign_checkpoint("sr_ending")
